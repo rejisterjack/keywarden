@@ -29,5 +29,5 @@ func Newf(status int, format string, args ...any) *Error {
 // IsStatus reports whether err is a client error with the given HTTP status.
 func IsStatus(err error, status int) bool {
 	var fe *Error
-	return errors.As(err, &fe) && fe.Status == status
+	return errors.As(err, &fe) && fe != nil && fe.Status == status
 }

@@ -27,6 +27,10 @@ func Hash(raw string) ([]byte, error) {
 	if len(raw) != len("kwt_")+43 || !strings.HasPrefix(raw, "kwt_") {
 		return nil, ErrUnauthorized
 	}
+	decoded, err := base64.RawURLEncoding.Strict().DecodeString(raw[len("kwt_"):])
+	if err != nil || len(decoded) != 32 {
+		return nil, ErrUnauthorized
+	}
 	sum := sha256.Sum256([]byte(raw))
 	return sum[:], nil
 }
