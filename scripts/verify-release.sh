@@ -99,7 +99,7 @@ if skipped:
     run production npm run build
     run chromium npx --no-install playwright install chromium
   )
-  stack="kwverify$"
+  stack="kwverify$$"
   compose=(docker compose -p "$stack" -f deploy/compose/docker-compose.yml)
   run demo "${compose[@]}" up --build -d --wait --wait-timeout 180
   export KEYWARDEN_ADMIN_TOKEN=local-dev-admin-token KEYWARDEN_URL=http://127.0.0.1:8080
