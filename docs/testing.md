@@ -41,6 +41,18 @@ CI runs `go test ./...`, staticcheck, govulncheck, the dashboard production buil
 7. Revoke the task. The next `POST /mcp` is 401.
 8. On unlocked demos create two organizations with the process admin token. Locked demos verify the write restriction instead. An agent created in the first is invisible to the second. The second token cannot decide an approval id from the first.
 
+## Optional Sieve integration
+
+Run this check with Python 3, Docker Compose 2.24.4 or later (for `!override`) and a trusted [Sieve](https://github.com/rejisterjack/sieve) executable. A Sieve release verification directory contains a native `sieve` binary. You can also build one from a local checkout.
+
+```sh
+python3 -B scripts/verify-sieve.py /path/to/sieve
+```
+
+The script starts a temporary Sieve sidecar and a separate Compose project with seeded Keywarden and Postgres. Both HTTP services use dynamically allocated loopback ports. The script generates credentials, ignores developer environment files and removes its project and volume on exit.
+
+A synthetic blocked input must produce exactly one Sieve event without raw input, leave the task list unchanged and preserve the audit chain. For ordinary text the harness uses a fixed tool proposal, so it needs no model account. A 60-second task scoped to the catalog must retrieve fictional order 1042. The script matches the allowed call to its request ID in the verified audit trail and checks that revocation returns HTTP 401 on reuse.
+
 ## Edge and boundary
 
 - **Auth.** Missing bearer and a non-Bearer scheme are 401. A revoked task and an expired task are 401. An agent that still has a task cannot be deleted, and that task keeps working. Org isolation is 401 or not-found, never the other org's data.
