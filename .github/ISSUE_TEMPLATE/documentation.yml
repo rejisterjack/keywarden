@@ -1,0 +1,29 @@
+name: "Documentation issue"
+description: "Correct a guide, command or example for Keywarden."
+title: "[Docs] "
+labels: ["documentation"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search [existing issues](https://github.com/rejisterjack/keywarden/issues) first. This form is public.
+        Omit task tokens, vault keys, upstream credentials, tenant identifiers and private audit records. [Report a vulnerability privately](https://github.com/rejisterjack/keywarden/security/advisories/new).
+  - type: input
+    id: location
+    attributes:
+      label: "Page and section"
+      description: "Link to the affected section or name the missing guide."
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: "Where did you get stuck?"
+      description: "Include relevant versions, what you tried and the result."
+    validations:
+      required: true
+  - type: textarea
+    id: correction
+    attributes:
+      label: "Suggested correction"
+      description: "If you tested a replacement command or example, include it here."

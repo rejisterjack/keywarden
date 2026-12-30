@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added structured issue forms and a private security reporting route.
+
 - Recheck held calls at dispatch, scope audit and admin changes transactionally, and record tenant-specific outcomes.
 - Isolate upstream sessions and validate policy, tool credentials, HTTP requests and task scope more strictly.
 - Add explicit dashboard task scopes, one-time receipts, approval history, audit paging and filtering, plus JSON and Rego editing.

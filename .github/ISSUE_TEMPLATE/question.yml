@@ -1,0 +1,39 @@
+name: "Usage question"
+description: "Ask how to set up or use Keywarden."
+title: "[Question] "
+labels: ["question"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search [existing issues](https://github.com/rejisterjack/keywarden/issues) first. This form is public.
+        Omit task tokens, vault keys, upstream credentials, tenant identifiers and private audit records. [Report a vulnerability privately](https://github.com/rejisterjack/keywarden/security/advisories/new).
+  - type: dropdown
+    id: area
+    attributes:
+      label: "Affected area"
+      description: "Which part of Keywarden is involved?"
+      options:
+        - "MCP or HTTP proxy"
+        - "Task tokens"
+        - "Policy engine"
+        - "Approvals"
+        - "Audit trail"
+        - "Dashboard"
+        - "Other or unsure"
+    validations:
+      required: true
+  - type: textarea
+    id: goal
+    attributes:
+      label: What are you trying to do?
+      description: Include the version, platform and the result you need.
+    validations:
+      required: true
+  - type: textarea
+    id: attempts
+    attributes:
+      label: What have you tried?
+      description: Link any guides you followed and give a small, sanitized example.
+    validations:
+      required: true

@@ -1,0 +1,51 @@
+name: "Feature request"
+description: "Propose an improvement to a Keywarden workflow."
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search [existing issues](https://github.com/rejisterjack/keywarden/issues) first. This form is public.
+        Omit task tokens, vault keys, upstream credentials, tenant identifiers and private audit records. [Report a vulnerability privately](https://github.com/rejisterjack/keywarden/security/advisories/new).
+  - type: dropdown
+    id: area
+    attributes:
+      label: "Affected area"
+      description: "Which part of Keywarden is involved?"
+      options:
+        - "MCP or HTTP proxy"
+        - "Task tokens"
+        - "Policy engine"
+        - "Approvals"
+        - "Audit trail"
+        - "Dashboard"
+        - "Other or unsure"
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: "Problem to solve"
+      description: "Who has this problem, and where does the current workflow break down?"
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: "Proposed behavior"
+      description: "Describe the smallest useful change. A sample command, input and result or short user story helps."
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: "How to verify it"
+      description: "For a sample caller and tool, what decision and audit outcome should you see?"
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: "Alternatives and compatibility"
+      description: "What workaround have you tried? Could this affect existing installations or stored data?"

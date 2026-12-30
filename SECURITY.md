@@ -1,10 +1,12 @@
 # Security
 
+[Report a vulnerability privately](https://github.com/rejisterjack/keywarden/security/advisories/new). Keep details out of public issues, discussions and pull requests.
+
 Keywarden holds the credentials agents are not supposed to hold. Treat the proxy, its database, and `KEYWARDEN_VAULT_KEY` as production secrets.
 
 ## Reporting
 
-Open a private security advisory on [github.com/rejisterjack/keywarden](https://github.com/rejisterjack/keywarden) or email the maintainer. Please include a way to reproduce the issue and the version you ran. Give us a chance to ship a fix before writing about it in public.
+Use the private report link above or email the maintainer. Please include a way to reproduce the issue and the version you ran. Give us a chance to ship a fix before writing about it in public.
 
 ## What the vault does
 

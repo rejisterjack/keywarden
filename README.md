@@ -1,6 +1,8 @@
 # Keywarden
 
-Agents should not hold the keys. Keywarden holds the credential, decides whether the call may proceed, and writes down who asked and what was decided.
+Keywarden keeps credentials in a proxy, evaluates tool calls against policy and records who requested each action and how it was decided.
+
+[Get started](#run-the-demo) · [Contribute](CONTRIBUTING.md) · [Get help](SUPPORT.md) · [Changelog](CHANGELOG.md) · [Security](SECURITY.md)
 
 It is a least-privilege proxy for tool calls, MCP first. The agent gets a short-lived task token. The real secret stays in the proxy. A safe call goes through. A denied call fails before the upstream is contacted. A risky call waits for a person.
 
@@ -109,3 +111,11 @@ A production publish runs on that same push when the commit subject starts with 
 ## Read this before you trust it
 
 Keywarden only governs calls that reach it. A credential the agent already has somewhere else is untouched. A rule you wrote as allow will allow the call. The public demo is fake data. The details are in [docs/limitations.md](docs/limitations.md), and the shape of the system is in [docs/architecture.md](docs/architecture.md). Operational notes are in [SECURITY.md](SECURITY.md).
+
+## Community
+
+[Report a bug](https://github.com/rejisterjack/keywarden/issues/new?template=bug_report.yml) · [Request a feature](https://github.com/rejisterjack/keywarden/issues/new?template=feature_request.yml) · [Improve the docs](https://github.com/rejisterjack/keywarden/issues/new?template=documentation.yml)
+
+Read the [contribution guide](CONTRIBUTING.md) and [code of conduct](CODE_OF_CONDUCT.md). For sensitive findings, [report privately](https://github.com/rejisterjack/keywarden/security/advisories/new).
+
+[Release verification](docs/status/RELEASE_VERIFICATION.md) · [Project status](docs/status/PROJECT_STATUS_REPORT.md) · [MIT](LICENSE)
