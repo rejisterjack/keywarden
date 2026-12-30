@@ -1,50 +1,115 @@
 package mcp
 
 import (
+	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
-	"github.com/rejisterjack/keywarden/internal/redact"
 	"github.com/rejisterjack/keywarden/internal/version"
 )
+
+const (
+	protocolVersion = "2025-03-26"
+	maxResponse     = 1 << 20
+	maxSessions     = 1024
+)
+
+type sessionScope struct{}
+
+// WithSessionScope partitions upstream sessions by task and tool registration.
+func WithSessionScope(ctx context.Context, scope string) context.Context {
+	parent, _ := ctx.Value(sessionScope{}).(string)
+	return context.WithValue(ctx, sessionScope{}, parent+"\x00"+scope)
+}
 
 // Client speaks Streamable HTTP MCP to upstream servers.
 type Client struct {
 	HTTP     *http.Client
+	nextID   atomic.Uint64
 	mu       sync.Mutex
-	sessions map[string]string
+	sessions map[[32]byte]*session
 }
 
-func (c *Client) httpClient() *http.Client {
-	if c.HTTP != nil {
-		return c.HTTP
+type session struct {
+	ready chan struct{}
+	id    string
+	err   error
+}
+
+var errExpired = errors.New("upstream MCP session expired")
+
+func initializeParams() map[string]any {
+	return map[string]any{
+		"protocolVersion": protocolVersion,
+		"capabilities":    map[string]any{},
+		"clientInfo":      map[string]any{"name": "keywarden", "version": version.Version},
 	}
-	return &http.Client{Timeout: 30 * time.Second}
 }
 
-// List returns the upstream tool list.
+func checkVersion(raw json.RawMessage) error {
+	var init struct {
+		Version string `json:"protocolVersion"`
+	}
+	if json.Unmarshal(raw, &init) != nil || init.Version != protocolVersion {
+		return errors.New("unsupported upstream MCP protocol version")
+	}
+	return nil
+}
+
+// List returns all upstream tool definitions, including subsequent pages.
 func (c *Client) List(ctx context.Context, endpoint string, headers map[string]string) ([]Tool, error) {
-	body, err := c.call(ctx, endpoint, headers, "tools/list", map[string]any{})
-	if err != nil {
-		return nil, err
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	return listTools(func(params map[string]any) (json.RawMessage, error) {
+		return c.call(ctx, endpoint, headers, "tools/list", params)
+	})
+}
+
+func listTools(call func(map[string]any) (json.RawMessage, error)) ([]Tool, error) {
+	tools := []Tool{}
+	seen := map[string]bool{}
+	params := map[string]any{}
+	total := 0
+	for len(seen) < 100 {
+		raw, err := call(params)
+		if err != nil {
+			return nil, err
+		}
+		total += len(raw)
+		var page struct {
+			Tools []Tool `json:"tools"`
+			Next  string `json:"nextCursor"`
+		}
+		if total > maxResponse || json.Unmarshal(raw, &page) != nil || page.Tools == nil {
+			return nil, errors.New("invalid upstream tools/list result")
+		}
+		for _, tool := range page.Tools {
+			if tool.Name == "" || len(tool.Name) > 128 {
+				return nil, errors.New("invalid upstream tool name")
+			}
+		}
+		tools = append(tools, page.Tools...)
+		if page.Next == "" {
+			return tools, nil
+		}
+		if seen[page.Next] {
+			return nil, errors.New("repeated upstream tools/list cursor")
+		}
+		seen[page.Next] = true
+		params["cursor"] = page.Next
 	}
-	var out struct {
-		Tools []Tool `json:"tools"`
-	}
-	if err := json.Unmarshal(body, &out); err != nil {
-		return nil, fmt.Errorf("upstream tools/list")
-	}
-	if out.Tools == nil {
-		out.Tools = []Tool{}
-	}
-	return out.Tools, nil
+	return nil, errors.New("too many upstream tools/list pages")
 }
 
 // Call invokes one upstream tool and returns the raw result JSON.
@@ -52,132 +117,187 @@ func (c *Client) Call(ctx context.Context, endpoint string, headers map[string]s
 	if len(bytes.TrimSpace(args)) == 0 {
 		args = []byte(`{}`)
 	}
-	return c.call(ctx, endpoint, headers, "tools/call", map[string]any{
-		"name":      name,
-		"arguments": json.RawMessage(args),
-	})
+	return c.call(ctx, endpoint, headers, "tools/call", map[string]any{"name": name, "arguments": args})
 }
 
 func (c *Client) call(ctx context.Context, endpoint string, headers map[string]string, method string, params any) (json.RawMessage, error) {
-	session, err := c.session(ctx, endpoint, headers)
+	// Never store the sealed headers themselves in a long-lived cache.
+	keyBytes, _ := json.Marshal([]any{ctx.Value(sessionScope{}), endpoint, headers})
+	key := sha256.Sum256(keyBytes)
+	s, err := c.session(ctx, key, endpoint, headers)
 	if err != nil {
 		return nil, err
 	}
-	return c.roundTrip(ctx, endpoint, headers, session, method, params, false)
+	raw, _, err := c.post(ctx, endpoint, headers, s.id, method, params, false)
+	if errors.Is(err, errExpired) {
+		// Never replay a tool call. Reinitialize on the next client request.
+		c.mu.Lock()
+		if c.sessions[key] == s {
+			delete(c.sessions, key)
+		}
+		c.mu.Unlock()
+	}
+	return raw, err
 }
 
-func (c *Client) session(ctx context.Context, endpoint string, headers map[string]string) (string, error) {
+func (c *Client) session(ctx context.Context, key [32]byte, endpoint string, headers map[string]string) (*session, error) {
 	c.mu.Lock()
 	if c.sessions == nil {
-		c.sessions = map[string]string{}
+		c.sessions = make(map[[32]byte]*session)
 	}
-	if id := c.sessions[endpoint]; id != "" {
+	if s := c.sessions[key]; s != nil {
 		c.mu.Unlock()
-		return id, nil
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-s.ready:
+			return s, s.err
+		}
 	}
+	if len(c.sessions) >= maxSessions {
+		for k := range c.sessions {
+			delete(c.sessions, k)
+			break
+		}
+	}
+	s := &session{ready: make(chan struct{})}
+	c.sessions[key] = s
 	c.mu.Unlock()
-	_, session, err := c.post(ctx, endpoint, headers, "", "initialize", map[string]any{
-		"protocolVersion": "2025-03-26",
-		"capabilities":    map[string]any{},
-		"clientInfo":      map[string]any{"name": "keywarden", "version": version.Version},
-	}, false)
-	if err != nil {
-		return "", err
+
+	raw, id, err := c.post(ctx, endpoint, headers, "", "initialize", initializeParams(), false)
+	if err == nil {
+		err = checkVersion(raw)
 	}
-	if session == "" {
-		session = "stateless"
+	if err == nil {
+		_, _, err = c.post(ctx, endpoint, headers, id, "notifications/initialized", map[string]any{}, true)
 	}
-	_, _, err = c.post(ctx, endpoint, headers, session, "notifications/initialized", map[string]any{}, true)
-	if err != nil {
-		return "", err
-	}
+	s.id, s.err = id, err
 	c.mu.Lock()
-	c.sessions[endpoint] = session
+	if err != nil && c.sessions[key] == s {
+		delete(c.sessions, key)
+	}
+	close(s.ready)
 	c.mu.Unlock()
-	return session, nil
+	return s, err
 }
 
-func (c *Client) roundTrip(ctx context.Context, endpoint string, headers map[string]string, session, method string, params any, note bool) (json.RawMessage, error) {
-	raw, _, err := c.post(ctx, endpoint, headers, session, method, params, note)
-	return raw, err
+// HTTPClient returns an independent client configuration. Redirects may change
+// the authorized path or destination, so only the original request is sent.
+func HTTPClient(base *http.Client) *http.Client {
+	var client http.Client
+	if base != nil {
+		client = *base
+	}
+	if client.Timeout == 0 {
+		client.Timeout = 30 * time.Second
+	}
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return &client
 }
 
 func (c *Client) post(ctx context.Context, endpoint string, headers map[string]string, session, method string, params any, note bool) (json.RawMessage, string, error) {
 	payload := map[string]any{"jsonrpc": "2.0", "method": method, "params": params}
+	var id uint64
 	if !note {
-		payload["id"] = 1
+		id = c.nextID.Add(1)
+		payload["id"] = id
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {
-		return nil, "", err
+		return nil, "", errors.New("invalid upstream request")
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
-		return nil, "", err
+		return nil, "", errors.New("invalid upstream endpoint")
+	}
+	for k, v := range headers {
+		req.Header.Set(k, v)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
-	req.Header.Set("MCP-Protocol-Version", "2025-03-26")
-	if session != "" && session != "stateless" {
+	req.Header.Set("MCP-Protocol-Version", protocolVersion)
+	req.Header.Del("Mcp-Session-Id")
+	if session != "" {
 		req.Header.Set("Mcp-Session-Id", session)
 	}
-	for k, v := range headers {
-		if strings.EqualFold(k, "host") || strings.EqualFold(k, "content-length") {
-			continue
-		}
-		req.Header.Set(k, v)
-	}
-	resp, err := c.httpClient().Do(req)
+	resp, err := HTTPClient(c.HTTP).Do(req)
 	if err != nil {
-		return nil, "", fmt.Errorf("upstream unavailable")
+		return nil, "", errors.New("upstream unavailable")
 	}
 	defer resp.Body.Close()
-	respBody, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if err != nil {
-		return nil, "", fmt.Errorf("upstream read failed")
-	}
-	if note && (resp.StatusCode == http.StatusAccepted || resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusNoContent) {
-		return nil, resp.Header.Get("Mcp-Session-Id"), nil
+	if session != "" && resp.StatusCode == http.StatusNotFound {
+		return nil, "", errExpired
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, "", fmt.Errorf("upstream status %d", resp.StatusCode)
 	}
-	msg := respBody
-	if strings.Contains(resp.Header.Get("Content-Type"), "text/event-stream") {
-		msg, err = lastEvent(respBody)
-		if err != nil {
-			return nil, "", err
-		}
+	if note {
+		return nil, "", nil
 	}
-	var decoded struct {
-		Result json.RawMessage `json:"result"`
-		Error  *ErrorBody      `json:"error"`
+	reader := io.LimitReader(resp.Body, maxResponse+1)
+	if strings.HasPrefix(strings.ToLower(resp.Header.Get("Content-Type")), "text/event-stream") {
+		raw, err := streamResult(reader, id)
+		return raw, resp.Header.Get("Mcp-Session-Id"), err
 	}
-	if err := json.Unmarshal(msg, &decoded); err != nil {
-		return nil, "", fmt.Errorf("upstream response")
+	msg, err := io.ReadAll(reader)
+	if err != nil || len(msg) > maxResponse {
+		return nil, "", errors.New("upstream read failed or response too large")
 	}
-	if decoded.Error != nil {
-		return nil, "", fmt.Errorf("upstream: %s", redact.String(decoded.Error.Message))
+	raw, err := decodeResult(msg, id)
+	if err == nil && raw == nil {
+		err = errors.New("missing upstream response")
 	}
-	if len(decoded.Result) == 0 {
-		return nil, "", fmt.Errorf("upstream returned no result")
-	}
-	return decoded.Result, resp.Header.Get("Mcp-Session-Id"), nil
+	return raw, resp.Header.Get("Mcp-Session-Id"), err
 }
 
-func lastEvent(body []byte) (json.RawMessage, error) {
-	var last []byte
-	for _, line := range bytes.Split(body, []byte("\n")) {
-		line = bytes.TrimSpace(line)
-		if bytes.HasPrefix(line, []byte("data:")) {
-			data := bytes.TrimSpace(bytes.TrimPrefix(line, []byte("data:")))
-			if len(data) > 0 && !bytes.Equal(data, []byte("[DONE]")) {
-				last = data
-			}
+// decodeResult returns nil for notifications. Raw upstream error messages may
+// contain sealed credentials. Only the numeric protocol code is safe to return.
+func decodeResult(msg []byte, id uint64) (json.RawMessage, error) {
+	var decoded struct {
+		JSONRPC string          `json:"jsonrpc"`
+		Method  string          `json:"method"`
+		ID      json.RawMessage `json:"id"`
+		Result  json.RawMessage `json:"result"`
+		Error   *ErrorBody      `json:"error"`
+	}
+	if json.Unmarshal(msg, &decoded) != nil || decoded.JSONRPC != "2.0" {
+		return nil, errors.New("invalid upstream response")
+	}
+	if len(decoded.ID) == 0 && decoded.Method != "" {
+		return nil, nil
+	}
+	if string(decoded.ID) != strconv.FormatUint(id, 10) {
+		return nil, errors.New("mismatched upstream response ID")
+	}
+	if decoded.Error != nil {
+		return nil, fmt.Errorf("upstream RPC error %d", decoded.Error.Code)
+	}
+	if len(decoded.Result) == 0 || decoded.Result[0] != '{' {
+		return nil, errors.New("invalid upstream result")
+	}
+	return decoded.Result, nil
+}
+
+// Read complete SSE events as they arrive. The server may leave the stream open
+// after the response, and may send notifications before it.
+func streamResult(r io.Reader, id uint64) (json.RawMessage, error) {
+	scan := bufio.NewScanner(r)
+	scan.Buffer(nil, maxResponse)
+	var event []byte
+	for scan.Scan() {
+		line := scan.Bytes()
+		if data, ok := bytes.CutPrefix(line, []byte("data:")); ok {
+			event = append(event, bytes.TrimPrefix(data, []byte(" "))...)
+			event = append(event, '\n')
 		}
+		if len(line) != 0 || len(event) == 0 {
+			continue
+		}
+		raw, err := decodeResult(event, id)
+		if err != nil || raw != nil {
+			return raw, err
+		}
+		event = event[:0]
 	}
-	if len(last) == 0 {
-		return nil, fmt.Errorf("upstream event stream was empty")
-	}
-	return last, nil
+	return nil, errors.New("upstream event stream ended without a result")
 }

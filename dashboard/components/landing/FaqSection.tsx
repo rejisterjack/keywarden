@@ -8,7 +8,7 @@ export function FaqSection() {
   const faqs = [
     {
       q: "Does Keywarden add noticeable latency to agent tool execution?",
-      a: "No. Keywarden is written in Go and compiles to a single native binary. Unrestricted allow-path evaluations execute in under 0.4 milliseconds in-memory. Destructive queries fail fast in ~0.2 milliseconds before opening any socket to the upstream database."
+      a: "Each call includes a policy evaluation and database writes for the audit trail. Latency depends on the deployment. A request that needs approval also waits for a human decision or timeout."
     },
     {
       q: "What if an agent has credentials directly in its environment?",

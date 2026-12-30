@@ -16,7 +16,11 @@ The dashboard password and the org admin token (`KEYWARDEN_ADMIN_TOKEN` in singl
 
 ## Approvals are for one call
 
-An approval is bound to the hash of that call's arguments. It does not grant the agent the same tool for later calls. If the proxy restarts while a call is waiting, or after a human approved but before the upstream call finished, the call is expired and is not forwarded. The agent has to try again.
+An approval is bound to the hash of that call's arguments. It does not grant the agent the same tool for later calls. Restart recovery expires unfinished calls without replaying them. An upstream may already have acted on a dispatched call. Reconcile the result before retrying. Revocation prevents a held call from being dispatched and cannot undo an operation already running.
+
+## Upstream trust
+
+Successful results flow back to the agent. Register only trusted tools, keep credentials out of public configuration, use restricted upstream roles and constrain network egress. Redaction covers known fields and patterns. It cannot classify every business secret in arbitrary output, comments or SQL.
 
 ## Stdio is the host
 

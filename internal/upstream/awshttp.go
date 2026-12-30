@@ -94,10 +94,6 @@ func (a AWSHTTP) Call(ctx context.Context, config, secretRaw, args []byte) (stri
 	if err != nil {
 		return "", err
 	}
-	creds, err := a.credentials(ctx, keys, cfg)
-	if err != nil {
-		return "", err
-	}
 	var payload io.Reader
 	payloadHash := sha256.Sum256(nil)
 	if body.Body != "" {
@@ -114,8 +110,7 @@ func (a AWSHTTP) Call(ctx context.Context, config, secretRaw, args []byte) (stri
 		return "", fail.New(400, "request is invalid")
 	}
 	for k, v := range body.Headers {
-		if strings.EqualFold(k, "Host") || strings.EqualFold(k, "Content-Length") ||
-			strings.EqualFold(k, "Authorization") || strings.EqualFold(k, "X-Amz-Date") ||
+		if !allowedHeader(k) || req.Header.Values(k) != nil || strings.EqualFold(k, "X-Amz-Content-Sha256") || strings.EqualFold(k, "X-Amz-Date") ||
 			strings.EqualFold(k, "X-Amz-Security-Token") {
 			return "", fail.New(400, "request headers cannot override signing headers")
 		}
@@ -124,35 +119,18 @@ func (a AWSHTTP) Call(ctx context.Context, config, secretRaw, args []byte) (stri
 	if body.Body != "" && req.Header.Get("Content-Type") == "" {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	creds, err := a.credentials(ctx, keys, cfg)
+	if err != nil || creds.AccessKeyID == "" || creds.SecretAccessKey == "" {
+		return "", fmt.Errorf("AWS credentials unavailable")
+	}
+	if cfg.Service == "s3" {
+		req.Header.Set("X-Amz-Content-Sha256", hex.EncodeToString(payloadHash[:]))
+	}
 	signer := a.signer()
 	if err := signer.SignHTTP(ctx, creds, req, hex.EncodeToString(payloadHash[:]), cfg.Service, cfg.Region, time.Now().Add(awsSignerTimeSkew)); err != nil {
 		return "", fmt.Errorf("signing failed")
 	}
-	client := a.HTTP
-	if client == nil {
-		client = &http.Client{Timeout: 30 * time.Second}
-	}
-	res, err := client.Do(req)
-	if err != nil {
-		return "", fmt.Errorf("upstream unavailable")
-	}
-	defer res.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(res.Body, awsMaxBody+1))
-	if err != nil {
-		return "", fmt.Errorf("upstream unavailable")
-	}
-	if len(raw) > awsMaxBody {
-		return "", fail.New(400, "response body is too large")
-	}
-	out := map[string]any{
-		"status": res.StatusCode,
-		"body":   string(raw),
-	}
-	enc, err := json.Marshal(out)
-	if err != nil {
-		return "", err
-	}
-	return string(enc), nil
+	return sendHTTP(a.HTTP, req)
 }
 
 // credentials resolves static keys, or assumes the configured role with them.

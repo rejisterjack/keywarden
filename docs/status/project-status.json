@@ -1,0 +1,729 @@
+[
+  {
+    "feature": "DATA-01 Postgres schema migrations",
+    "phase": "Phase 1 · Identity and storage",
+    "status": "✅ Done",
+    "evidence": [
+      "internal/store/migrate.go#L17",
+      "scripts/verify-selfhost.py#L58"
+    ],
+    "missing": "",
+    "source_doc": "SHIP_REPORT.md#L96"
+  },
+  {
+    "feature": "DATA-02 Organization scope and the default org",
+    "phase": "Phase 1 · Identity and storage",
+    "status": "✅ Done",
+    "evidence": [
+      "internal/store/orgctx.go#L26",
+      "internal/httpapi/flow_test.go#L559"
+    ],
+    "missing": "",
+    "source_doc": "SHIP_REPORT.md#L121"
+  },
+  {
+    "feature": "DATA-03 Demo seed",
+    "phase": "Phase 1 · Identity and storage",
+    "status": "✅ Done",
+    "evidence": [
+      "internal/seed/seed.go#L32",
+      "cmd/keywarden/main.go#L108"
+    ],
+    "missing": "",
+    "source_doc": "SHIP_REPORT.md#L146"
+  },
+  {
+    "feature": "VAULT-01 AES-GCM tool vault",
+    "phase": "Phase 1 · Identity and storage",
+    "status": "✅ Done",
+    "evidence": [
+      "internal/vault/vault.go#L27",
+      "internal/httpapi/flow_test.go#L370"
+    ],
+    "missing": "",
+    "source_doc": "SHIP_REPORT.md#L168"
+  },
+  {
+    "feature": "VAULT-02 Tool secrets stay write-only",
+    "phase": "Phase 1 · Identity and storage",
+    "status": "✅ Done",
+    "evidence": [
+      "internal/store/store.go#L181",
+      "internal/httpapi/flow_test.go#L354"
+    ],
+    "missing": "",
+    "source_doc": "SHIP_REPORT.md#L190"
+  },
+  {
+    "feature": "AUTH-01 Process admin token and org admin token",
+    "phase": "Phase 1 · Identity and storage",
+    "status": "✅ Done",
+    "evidence": [
+      "internal/httpapi/server.go#L92",
+      "internal/store/orgs.go#L185"
+    ],
+    "missing": "",
+    "source_doc": "SHIP_REPORT.md#L587"
+  },
+  {
+    "feature": "AUTH-02 Create organizations and org tokens",
+    "phase": "Phase 1 · Identity and storage",
+    "status": "✅ Done",
+    "evidence": [
+      "internal/store/orgs.go#L45",
+      "scripts/verify-selfhost.py#L45"
+    ],
+    "missing": "",
+    "source_doc": "SHIP_REPORT.md#L612"
+  },
+  {
+    "feature": "AUTH-03 Cross-organization isolation",
+    "phase": "Phase 1 · Identity and storage",
+    "status": "✅ Done",
+    "evidence": [
+      "internal/store/calls.go#L130",
+      "internal/httpapi/governance_test.go#L105"
+    ],
+    "missing": "",
+    "source_doc": "SHIP_REPORT.md#L633"
+  },
+  {
+    "feature": "AUTH-04 Task lifetime and revoke",
+    "phase": "Phase 1 · Identity and storage",
+    "status": "✅ Done",
+    "evidence": [
+      "internal/store/store.go#L484",
+      "internal/httpapi/governance_test.go#L20"
+    ],
+    "missing": "",
+    "source_doc": "SHIP_REPORT.md#L657"
+  },
+  {
+    "feature": "API-01 Liveness and readiness",
+    "phase": "Phase 1 · Identity and storage",
+    "status": "✅ Done",
+    "evidence": [
+      "internal/httpapi/server.go#L154",
+      "cmd/keywarden/main.go#L220"
+    ],
+    "missing": "",
+    "source_doc": "SHIP_REPORT.md#L782"
+  },
+  {
+    "feature": "API-02 GET /v1/meta",
+    "phase": "Phase 1 · Identity and storage",
+    "status": "✅ Done",
+    "evidence": [
+      "internal/httpapi/server.go#L162",
+      "scripts/quickstart.py#L53"
+    ],
+    "missing": "",
+    "source_doc": "SHIP_REPORT.md#L804"
+  },
+  {
+    "feature": "API-03 Agents",
+    "phase": "Phase 1 · Identity and storage",
+    "status": "✅ Done",
+    "evidence": [
+      "internal/httpapi/server.go#L263",
+      "dashboard/e2e/console.spec.ts#L113"
+    ],
+    "missing": "",
+    "source_doc": "SHIP_REPORT.md#L828"
+  },
+  {
+    "feature": "API-06 Tasks admin API",
+    "phase": "Phase 1 · Identity and storage",
+    "status": "✅ Done",
+    "evidence": [
+      "internal/httpapi/server.go#L365",
+      "internal/httpapi/flow_boundary_test.go#L74"
+    ],
+    "missing": "",
+    "source_doc": "SHIP_REPORT.md#L899"
+  },
+  {
+    "feature": "RATE-01 MCP rate limit",
+    "phase": "Phase 1 · Identity and storage",
+    "status": "✅ Done",
+    "evidence": [
+      "internal/limit/limit.go#L28",
+      "internal/limit/limit_test.go#L25"
+    ],
+    "missing": "",
+    "source_doc": "SHIP_REPORT.md#L970"
+  },
+  {
+    "feature": "CLI-01 serve and seed",
+    "phase": "Phase 1 · Identity and storage",
+    "status": "✅ Done",
+    "evidence": [
+      "cmd/keywarden/main.go#L88",
+      "cmd/keywarden/main.go#L169"
+    ],
+    "missing": "",
+    "source_doc": "SHIP_REPORT.md#L991"
+  },
+  {
+    "feature": "CLI-02 task, org, policy, audit, and version",
+    "phase": "Phase 1 · Identity and storage",
+    "status": "✅ Done",
+    "evidence": [
+      "cmd/keywarden/cli.go#L35",
+      "cmd/keywarden/cli_test.go#L29"
+    ],
+    "missing": "",
+    "source_doc": "SHIP_REPORT.md#L1013"
+  },
+  {
+    "feature": "DEMO-01 Demo secret allow-list",
+    "phase": "Phase 1 · Identity and storage",
+    "status": "✅ Done",
+    "evidence": [
+      "internal/secret/secret.go#L80",
+      "internal/secret/secret_test.go#L5"
+    ],
+    "missing": "",
+    "source_doc": "SHIP_REPORT.md#L1057"
+  },
+  {
+    "feature": "DEMO-02 Demo lock on mutations",
+    "phase": "Phase 1 · Identity and storage",
+    "status": "✅ Done",
+    "evidence": [
+      "internal/httpapi/server.go#L111",
+      "internal/httpapi/governance_test.go#L242"
+    ],
+    "missing": "",
+    "source_doc": "SHIP_REPORT.md#L1079"
+  },
+  {
+    "feature": "DEMO-03 Fixture MCP handler",
+    "phase": "Phase 1 · Identity and storage",
+    "status": "✅ Done",
+    "evidence": [
+      "internal/fixture/fixture.go#L12",
+      "scripts/quickstart.py#L112"
+    ],
+    "missing": "",
+    "source_doc": "SHIP_REPORT.md#L1104"
+  },
+  {
+    "feature": "SEC-03 Timeouts and shutdown",
+    "phase": "Phase 1 · Identity and storage",
+    "status": "✅ Done",
+    "evidence": [
+      "cmd/keywarden/main.go#L139",
+      "cmd/keywarden/main.go#L159"
+    ],
+    "missing": "",
+    "source_doc": "SHIP_REPORT.md#L1162"
+  },
+  {
+    "feature": "CORE-01 Proxy pipeline",
+    "phase": "Phase 2 · Decisions and audit",
+    "status": "✅ Done",
+    "evidence": [
+      "internal/proxy/proxy.go#L48",
+      "internal/httpapi/flow_test.go#L156"
+    ],
+    "missing": "",
+    "source_doc": "SHIP_REPORT.md#L215"
+  },
+  {
+    "feature": "CORE-02 JSON rules policy",
+    "phase": "Phase 2 · Decisions and audit",
+    "status": "✅ Done",
+    "evidence": [
+      "internal/policy/policy.go#L92",
+      "internal/policy/policy_test.go#L60"
+    ],
+    "missing": "",
+    "source_doc": "SHIP_REPORT.md#L240"
+  },
+  {
+    "feature": "CORE-03 Rego policy engine",
+    "phase": "Phase 2 · Decisions and audit",
+    "status": "✅ Done",
+    "evidence": [
+      "internal/policy/rego.go#L25",
+      "internal/httpapi/flow_test.go#L271"
+    ],
+    "missing": "",
+    "source_doc": "SHIP_REPORT.md#L263"
+  },
+  {
+    "feature": "CORE-04 SQL classifier",
+    "phase": "Phase 2 · Decisions and audit",
+    "status": "✅ Done",
+    "evidence": [
+      "internal/policy/sql.go#L13",
+      "internal/httpapi/flow_boundary_test.go#L184"
+    ],
+    "missing": "",
+    "source_doc": "SHIP_REPORT.md#L285"
+  },
+  {
+    "feature": "CORE-05 tools/list visibility",
+    "phase": "Phase 2 · Decisions and audit",
+    "status": "✅ Done",
+    "evidence": [
+      "internal/proxy/proxy.go#L135",
+      "internal/policy/policy_test.go#L142"
+    ],
+    "missing": "",
+    "source_doc": "SHIP_REPORT.md#L306"
+  },
+  {
+    "feature": "APPROVE-01 Approval wait and decision",
+    "phase": "Phase 2 · Decisions and audit",
+    "status": "✅ Done",
+    "evidence": [
+      "internal/approval/wait.go#L13",
+      "dashboard/e2e/console.spec.ts#L57"
+    ],
+    "missing": "",
+    "source_doc": "SHIP_REPORT.md#L679"
+  },
+  {
+    "feature": "APPROVE-02 Approval bound to the argument hash",
+    "phase": "Phase 2 · Decisions and audit",
+    "status": "✅ Done",
+    "evidence": [
+      "internal/store/calls.go#L141",
+      "internal/httpapi/flow_boundary_test.go#L111"
+    ],
+    "missing": "",
+    "source_doc": "SHIP_REPORT.md#L701"
+  },
+  {
+    "feature": "APPROVE-03 Timeout and restart do not forward",
+    "phase": "Phase 2 · Decisions and audit",
+    "status": "✅ Done",
+    "evidence": [
+      "internal/store/calls.go#L414",
+      "internal/httpapi/flow_test.go#L226"
+    ],
+    "missing": "",
+    "source_doc": "SHIP_REPORT.md#L720"
+  },
+  {
+    "feature": "AUDIT-01 Per-organization hash chain",
+    "phase": "Phase 2 · Decisions and audit",
+    "status": "✅ Done",
+    "evidence": [
+      "internal/store/audit.go#L46",
+      "internal/store/audit.go#L133"
+    ],
+    "missing": "",
+    "source_doc": "SHIP_REPORT.md#L740"
+  },
+  {
+    "feature": "AUDIT-02 Audit verify",
+    "phase": "Phase 2 · Decisions and audit",
+    "status": "✅ Done",
+    "evidence": [
+      "cmd/keywarden/cli.go#L212",
+      "dashboard/app/(console)/audit/page.tsx#L26"
+    ],
+    "missing": "",
+    "source_doc": "SHIP_REPORT.md#L761"
+  },
+  {
+    "feature": "API-05 Policies",
+    "phase": "Phase 2 · Decisions and audit",
+    "status": "✅ Done",
+    "evidence": [
+      "internal/httpapi/server.go#L343",
+      "dashboard/e2e/console.spec.ts#L130"
+    ],
+    "missing": "",
+    "source_doc": "SHIP_REPORT.md#L878"
+  },
+  {
+    "feature": "API-07 Approvals admin API",
+    "phase": "Phase 2 · Decisions and audit",
+    "status": "✅ Done",
+    "evidence": [
+      "internal/httpapi/server.go#L422",
+      "internal/httpapi/governance_test.go#L105"
+    ],
+    "missing": "",
+    "source_doc": "SHIP_REPORT.md#L924"
+  },
+  {
+    "feature": "API-08 Audit list",
+    "phase": "Phase 2 · Decisions and audit",
+    "status": "✅ Done",
+    "evidence": [
+      "internal/store/audit.go#L98",
+      "internal/httpapi/governance_test.go#L195"
+    ],
+    "missing": "",
+    "source_doc": "SHIP_REPORT.md#L945"
+  },
+  {
+    "feature": "SEC-01 Secret redaction",
+    "phase": "Phase 2 · Decisions and audit",
+    "status": "✅ Done",
+    "evidence": [
+      "internal/redact/redact.go#L25",
+      "internal/redact/redact_test.go#L5"
+    ],
+    "missing": "",
+    "source_doc": "SHIP_REPORT.md#L1123"
+  },
+  {
+    "feature": "MCP-01 POST /mcp JSON-RPC",
+    "phase": "Phase 3 · Tools and transport",
+    "status": "✅ Done",
+    "evidence": [
+      "internal/proxy/proxy.go#L47",
+      "internal/mcp/rpc.go#L67"
+    ],
+    "missing": "",
+    "source_doc": "SHIP_REPORT.md#L328"
+  },
+  {
+    "feature": "MCP-02 GET and DELETE /mcp",
+    "phase": "Phase 3 · Tools and transport",
+    "status": "✅ Done",
+    "evidence": [
+      "internal/proxy/proxy.go#L53",
+      "internal/httpapi/flow_boundary_test.go#L13"
+    ],
+    "missing": "",
+    "source_doc": "SHIP_REPORT.md#L353"
+  },
+  {
+    "feature": "MCP-03 Task token authentication",
+    "phase": "Phase 3 · Tools and transport",
+    "status": "✅ Done",
+    "evidence": [
+      "internal/store/store.go#L620",
+      "internal/httpapi/flow_boundary_test.go#L27"
+    ],
+    "missing": "",
+    "source_doc": "SHIP_REPORT.md#L374"
+  },
+  {
+    "feature": "MCP-04 toolId__toolName calls",
+    "phase": "Phase 3 · Tools and transport",
+    "status": "✅ Done",
+    "evidence": [
+      "internal/proxy/proxy.go#L351",
+      "scripts/quickstart.py#L112"
+    ],
+    "missing": "",
+    "source_doc": "SHIP_REPORT.md#L399"
+  },
+  {
+    "feature": "TOOL-01 Postgres tool",
+    "phase": "Phase 3 · Tools and transport",
+    "status": "✅ Done",
+    "evidence": [
+      "internal/upstream/upstream.go#L156",
+      "scripts/verify-selfhost.py#L50"
+    ],
+    "missing": "",
+    "source_doc": "SHIP_REPORT.md#L421"
+  },
+  {
+    "feature": "TOOL-02 mcp_http upstream",
+    "phase": "Phase 3 · Tools and transport",
+    "status": "✅ Done",
+    "evidence": [
+      "internal/mcp/client.go#L71",
+      "internal/mcp/client_test.go#L18"
+    ],
+    "missing": "",
+    "source_doc": "SHIP_REPORT.md#L443"
+  },
+  {
+    "feature": "TOOL-03 mcp_stdio",
+    "phase": "Phase 3 · Tools and transport",
+    "status": "✅ Done",
+    "evidence": [
+      "internal/mcp/stdio.go#L16",
+      "internal/mcp/stdio_test.go#L22"
+    ],
+    "missing": "",
+    "source_doc": "SHIP_REPORT.md#L468"
+  },
+  {
+    "feature": "TOOL-04 http tool",
+    "phase": "Phase 3 · Tools and transport",
+    "status": "✅ Done",
+    "evidence": [
+      "internal/upstream/httpproxy.go#L31",
+      "internal/httpapi/flow_test.go#L309"
+    ],
+    "missing": "",
+    "source_doc": "SHIP_REPORT.md#L490"
+  },
+  {
+    "feature": "TOOL-05 aws_http SigV4",
+    "phase": "Phase 3 · Tools and transport",
+    "status": "✅ Done",
+    "evidence": [
+      "internal/upstream/awshttp.go#L48",
+      "internal/upstream/awshttp_test.go#L32"
+    ],
+    "missing": "",
+    "source_doc": "SHIP_REPORT.md#L515"
+  },
+  {
+    "feature": "TOOL-06 gcp_http bearer helper",
+    "phase": "Phase 3 · Tools and transport",
+    "status": "✅ Done",
+    "evidence": [
+      "internal/upstream/cloudhttp.go#L29",
+      "internal/upstream/cloudhttp_test.go#L21"
+    ],
+    "missing": "",
+    "source_doc": "SHIP_REPORT.md#L537"
+  },
+  {
+    "feature": "TOOL-07 azure_http bearer helper",
+    "phase": "Phase 3 · Tools and transport",
+    "status": "✅ Done",
+    "evidence": [
+      "internal/upstream/cloudhttp.go#L39",
+      "internal/upstream/cloudhttp_test.go#L57"
+    ],
+    "missing": "",
+    "source_doc": "SHIP_REPORT.md#L562"
+  },
+  {
+    "feature": "API-04 Tools",
+    "phase": "Phase 3 · Tools and transport",
+    "status": "✅ Done",
+    "evidence": [
+      "internal/httpapi/server.go#L296",
+      "internal/httpapi/flow_test.go#L354"
+    ],
+    "missing": "",
+    "source_doc": "SHIP_REPORT.md#L853"
+  },
+  {
+    "feature": "SEC-02 MCP body size limit",
+    "phase": "Phase 3 · Tools and transport",
+    "status": "✅ Done",
+    "evidence": [
+      "internal/proxy/proxy.go#L389",
+      "internal/httpapi/flow_boundary_test.go#L206"
+    ],
+    "missing": "",
+    "source_doc": "SHIP_REPORT.md#L1142"
+  },
+  {
+    "feature": "DASH-01 Dashboard password session",
+    "phase": "Phase 4 · Operator experience",
+    "status": "✅ Done",
+    "evidence": [
+      "dashboard/lib/session.ts#L31",
+      "dashboard/e2e/console.spec.ts#L42"
+    ],
+    "missing": "",
+    "source_doc": "SHIP_REPORT.md#L1182"
+  },
+  {
+    "feature": "DASH-02 Operator console",
+    "phase": "Phase 4 · Operator experience",
+    "status": "✅ Done",
+    "evidence": [
+      "dashboard/components/task-issuer.tsx#L9",
+      "dashboard/app/(console)/approvals/page.tsx#L7"
+    ],
+    "missing": "",
+    "source_doc": "SHIP_REPORT.md#L1211"
+  },
+  {
+    "feature": "DASH-03 Marketing landing",
+    "phase": "Phase 4 · Operator experience",
+    "status": "✅ Done",
+    "evidence": [
+      "dashboard/app/page.tsx#L15",
+      "dashboard/e2e/console.spec.ts#L26"
+    ],
+    "missing": "",
+    "source_doc": "SHIP_REPORT.md#L1240"
+  },
+  {
+    "feature": "DASH-04 Proxy unreachable",
+    "phase": "Phase 4 · Operator experience",
+    "status": "✅ Done",
+    "evidence": [
+      "dashboard/components/proxy-down.tsx#L3",
+      "dashboard/e2e/console.spec.ts#L188"
+    ],
+    "missing": "",
+    "source_doc": "SHIP_REPORT.md#L1268"
+  },
+  {
+    "feature": "DASH-05 Dashboard production build",
+    "phase": "Phase 4 · Operator experience",
+    "status": "✅ Done",
+    "evidence": [
+      "dashboard/package.json#L5",
+      "dashboard/Dockerfile#L7"
+    ],
+    "missing": "",
+    "source_doc": "SHIP_REPORT.md#L1291"
+  },
+  {
+    "feature": "DASH-06 Custom not-found page",
+    "phase": "Phase 4 · Operator experience",
+    "status": "✅ Done",
+    "evidence": [
+      "dashboard/app/not-found.tsx#L3",
+      "dashboard/e2e/console.spec.ts#L26"
+    ],
+    "missing": "",
+    "source_doc": "SHIP_REPORT.md#L1311"
+  },
+  {
+    "feature": "E2E-01 Playwright console journey",
+    "phase": "Phase 4 · Operator experience",
+    "status": "✅ Done",
+    "evidence": [
+      "dashboard/e2e/console.spec.ts#L57",
+      "dashboard/e2e/console.spec.ts#L169"
+    ],
+    "missing": "",
+    "source_doc": "SHIP_REPORT.md#L1338"
+  },
+  {
+    "feature": "GAP-01 Root dashboard error page",
+    "phase": "Phase 4 · Operator experience",
+    "status": "✅ Done",
+    "evidence": [
+      "dashboard/app/error.tsx#L6",
+      "dashboard/app/(console)/error.tsx#L3"
+    ],
+    "missing": "",
+    "source_doc": "SHIP_REPORT.md#L1493"
+  },
+  {
+    "feature": "CLI-03 quickstart script",
+    "phase": "Final phase · Delivery",
+    "status": "✅ Done",
+    "evidence": [
+      "scripts/quickstart.py#L110",
+      "scripts/quickstart.py#L80"
+    ],
+    "missing": "",
+    "source_doc": "SHIP_REPORT.md#L1036"
+  },
+  {
+    "feature": "E2E-02 CI compose journey",
+    "phase": "Final phase · Delivery",
+    "status": "✅ Done",
+    "evidence": [
+      ".github/workflows/ci.yml#L79",
+      "scripts/quickstart.py#L133"
+    ],
+    "missing": "",
+    "source_doc": "SHIP_REPORT.md#L1357"
+  },
+  {
+    "feature": "DEVOPS-01 GitHub Actions CI",
+    "phase": "Final phase · Delivery",
+    "status": "🔄 Partial",
+    "evidence": [
+      ".github/workflows/ci.yml#L38",
+      ".github/workflows/ci.yml#L62"
+    ],
+    "missing": "Run CI on the intended main SHA and retain the result.",
+    "source_doc": "SHIP_REPORT.md#L1376"
+  },
+  {
+    "feature": "DEVOPS-02 Proxy Docker image",
+    "phase": "Final phase · Delivery",
+    "status": "✅ Done",
+    "evidence": [
+      "deploy/Dockerfile#L1",
+      "deploy/Dockerfile#L11"
+    ],
+    "missing": "",
+    "source_doc": "SHIP_REPORT.md#L1395"
+  },
+  {
+    "feature": "DEVOPS-03 Docker Compose demo",
+    "phase": "Final phase · Delivery",
+    "status": "✅ Done",
+    "evidence": [
+      "deploy/compose/docker-compose.yml#L11",
+      "deploy/compose/docker-compose.local.yml#L9"
+    ],
+    "missing": "",
+    "source_doc": "SHIP_REPORT.md#L1414"
+  },
+  {
+    "feature": "DEVOPS-04 Release workflow",
+    "phase": "Final phase · Delivery",
+    "status": "🔄 Partial",
+    "evidence": [
+      ".github/workflows/ci.yml#L127",
+      ".github/workflows/release.yml#L62"
+    ],
+    "missing": "Publish, pull anonymously and validate the actual release artifacts.",
+    "source_doc": "SHIP_REPORT.md#L1434"
+  },
+  {
+    "feature": "DEVOPS-05 Railway config",
+    "phase": "Final phase · Delivery",
+    "status": "✅ Done",
+    "evidence": [
+      "railway.toml#L3",
+      "railway.toml#L7"
+    ],
+    "missing": "",
+    "source_doc": "SHIP_REPORT.md#L1454"
+  },
+  {
+    "feature": "TEST-01 Go test suite",
+    "phase": "Final phase · Delivery",
+    "status": "✅ Done",
+    "evidence": [
+      ".github/workflows/ci.yml#L38",
+      "internal/httpapi/governance_test.go#L54"
+    ],
+    "missing": "",
+    "source_doc": "SHIP_REPORT.md#L1474"
+  },
+  {
+    "feature": "OPS-01 Private deployment and restore readiness (inferred)",
+    "phase": "Final phase · Delivery",
+    "status": "✅ Done",
+    "evidence": [
+      "deploy/compose/docker-compose.selfhost.yml#L28",
+      "scripts/verify-selfhost.py#L30",
+      "internal/store/store.go#L336"
+    ],
+    "missing": "",
+    "source_doc": "docs/deploy.md#L78"
+  },
+  {
+    "feature": "OPS-02 Hosted demo availability",
+    "phase": "Final phase · Delivery",
+    "status": "🛑 Broken",
+    "evidence": [
+      "docs/deploy.md#L67",
+      "GET / and /login at keywarden.rejisterjack.com returned 402 DEPLOYMENT_DISABLED on 2026-12-30"
+    ],
+    "missing": "Restore Vercel service, promote the intended builds, verify TLS, public login and the locked fictional flow.",
+    "source_doc": "VISION.md#L42"
+  },
+  {
+    "feature": "OPS-03 Reproducible dependency checks (inferred)",
+    "phase": "Final phase · Delivery",
+    "status": "✅ Done",
+    "evidence": [
+      ".github/workflows/ci.yml#L35",
+      ".github/workflows/ci.yml#L61"
+    ],
+    "missing": "",
+    "source_doc": "docs/testing.md#L58"
+  }
+]

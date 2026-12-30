@@ -34,7 +34,7 @@ export default async function HomePage() {
         </div>
       )}
 
-      <Navbar hasSession={sessionActive} />
+      <Navbar hasSession={sessionActive} version={meta.version} />
 
       <main>
         <HeroInterceptor />

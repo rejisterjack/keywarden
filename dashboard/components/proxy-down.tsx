@@ -1,3 +1,5 @@
+import { Refresh } from "@/components/refresh";
+
 export function ProxyDown({ message }: { message: string }) {
   return (
     <>
@@ -6,6 +8,7 @@ export function ProxyDown({ message }: { message: string }) {
       <p className="lede">
         The console calls the proxy with the admin token. Check KEYWARDEN_API_URL and that the proxy is listening.
       </p>
+      <Refresh />
     </>
   );
 }

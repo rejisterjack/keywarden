@@ -5,35 +5,27 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
+	"errors"
 	"io"
 	"os"
 	"os/exec"
-
-	"github.com/rejisterjack/keywarden/internal/redact"
-	"github.com/rejisterjack/keywarden/internal/version"
+	"time"
 )
 
-// Stdio runs one MCP server as a child process.
-// The child does not inherit the proxy environment. PATH is the only host variable copied.
+// Stdio runs one MCP server per operation. The only inherited variable is PATH.
 type Stdio struct{}
 
-// List starts the command, lists tools, and stops it.
+type requestFunc func(method string, params map[string]any) (json.RawMessage, error)
+
+// List follows cursors in the same process that initialized the session.
 func (Stdio) List(ctx context.Context, command string, args []string, env map[string]string) ([]Tool, error) {
-	raw, err := run(ctx, command, args, env, "tools/list", map[string]any{})
-	if err != nil {
-		return nil, err
-	}
-	var out struct {
-		Tools []Tool `json:"tools"`
-	}
-	if err := json.Unmarshal(raw, &out); err != nil {
-		return nil, fmt.Errorf("stdio tools/list")
-	}
-	if out.Tools == nil {
-		out.Tools = []Tool{}
-	}
-	return out.Tools, nil
+	var tools []Tool
+	err := run(ctx, command, args, env, func(call requestFunc) error {
+		var err error
+		tools, err = listTools(func(params map[string]any) (json.RawMessage, error) { return call("tools/list", params) })
+		return err
+	})
+	return tools, err
 }
 
 // Call starts the command, calls one tool, and stops it.
@@ -41,13 +33,18 @@ func (Stdio) Call(ctx context.Context, command string, args []string, env map[st
 	if len(bytes.TrimSpace(arguments)) == 0 {
 		arguments = []byte(`{}`)
 	}
-	return run(ctx, command, args, env, "tools/call", map[string]any{
-		"name":      name,
-		"arguments": json.RawMessage(arguments),
+	var raw json.RawMessage
+	err := run(ctx, command, args, env, func(call requestFunc) error {
+		var err error
+		raw, err = call("tools/call", map[string]any{"name": name, "arguments": arguments})
+		return err
 	})
+	return raw, err
 }
 
-func run(ctx context.Context, command string, args []string, env map[string]string, method string, params any) (json.RawMessage, error) {
+func run(ctx context.Context, command string, args []string, env map[string]string, invoke func(requestFunc) error) error {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
 	cmd := exec.CommandContext(ctx, command, args...)
 	cmd.Env = []string{"PATH=" + os.Getenv("PATH")}
 	for k, v := range env {
@@ -55,82 +52,68 @@ func run(ctx context.Context, command string, args []string, env map[string]stri
 	}
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
-		return nil, err
+		return err
 	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		return nil, err
+		return err
 	}
-	cmd.Stderr = io.Discard
+	// Leave stderr disconnected. The child receives the null device.
 	if err := cmd.Start(); err != nil {
-		return nil, fmt.Errorf("stdio command failed to start")
+		return errors.New("stdio command failed to start")
 	}
+	stop := context.AfterFunc(ctx, func() { _ = stdout.Close() })
 	defer func() {
+		stop()
 		_ = stdin.Close()
-		_ = cmd.Process.Kill()
-		_, _ = cmd.Process.Wait()
+		// Allow EOF-driven cleanup, then reap the child and all its pipes.
+		timer := time.AfterFunc(250*time.Millisecond, func() { _ = cmd.Process.Kill() })
+		_ = cmd.Wait()
+		timer.Stop()
 	}()
-	if err := writeMsg(stdin, "initialize", map[string]any{
-		"protocolVersion": "2025-03-26",
-		"capabilities":    map[string]any{},
-		"clientInfo":      map[string]any{"name": "keywarden", "version": version.Version},
-	}, 1); err != nil {
-		return nil, err
+	scan := bufio.NewScanner(io.LimitReader(stdout, maxResponse*2))
+	scan.Buffer(nil, maxResponse)
+	var id uint64
+	call := func(method string, params map[string]any) (json.RawMessage, error) {
+		id++
+		if err := writeMsg(stdin, method, params, id); err != nil {
+			return nil, err
+		}
+		for scan.Scan() {
+			line := bytes.TrimSpace(scan.Bytes())
+			if len(line) == 0 {
+				continue
+			}
+			raw, err := decodeResult(line, id)
+			if err != nil || raw != nil {
+				return raw, err
+			}
+		}
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, errors.New("stdio closed or response too large")
 	}
-	reader := bufio.NewReader(stdout)
-	if _, err := readResult(reader); err != nil {
-		return nil, err
+	init, err := call("initialize", initializeParams())
+	if err != nil {
+		return err
+	}
+	if err := checkVersion(init); err != nil {
+		return err
 	}
 	if err := writeMsg(stdin, "notifications/initialized", map[string]any{}, 0); err != nil {
-		return nil, err
+		return err
 	}
-	if err := writeMsg(stdin, method, params, 2); err != nil {
-		return nil, err
-	}
-	return readResult(reader)
+	return invoke(call)
 }
 
-func writeMsg(w io.Writer, method string, params any, id int) error {
+func writeMsg(w io.Writer, method string, params any, id uint64) error {
 	payload := map[string]any{"jsonrpc": "2.0", "method": method, "params": params}
 	if id > 0 {
 		payload["id"] = id
 	}
-	raw, err := json.Marshal(payload)
-	if err != nil {
-		return err
+	if err := json.NewEncoder(w).Encode(payload); err != nil {
+		return errors.New("stdio request failed")
 	}
-	raw = append(raw, '\n')
-	_, err = w.Write(raw)
-	return err
-}
-
-func readResult(r *bufio.Reader) (json.RawMessage, error) {
-	for {
-		line, err := r.ReadBytes('\n')
-		if err != nil {
-			return nil, fmt.Errorf("stdio closed")
-		}
-		line = bytes.TrimSpace(line)
-		if len(line) == 0 {
-			continue
-		}
-		var decoded struct {
-			ID     json.RawMessage `json:"id"`
-			Result json.RawMessage `json:"result"`
-			Error  *ErrorBody      `json:"error"`
-		}
-		if err := json.Unmarshal(line, &decoded); err != nil {
-			continue
-		}
-		if len(decoded.ID) == 0 {
-			continue
-		}
-		if decoded.Error != nil {
-			return nil, fmt.Errorf("stdio: %s", redact.String(decoded.Error.Message))
-		}
-		if len(decoded.Result) == 0 {
-			return nil, fmt.Errorf("stdio returned no result")
-		}
-		return decoded.Result, nil
-	}
+	return nil
 }

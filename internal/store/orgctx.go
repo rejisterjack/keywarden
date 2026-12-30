@@ -32,3 +32,15 @@ func (s *Store) org(ctx context.Context) (uuid.UUID, error) {
 	}
 	return uuid.Nil, fail.New(401, "unauthorized")
 }
+
+type adminKey struct{}
+
+// WithAdmin carries the authenticated admin's public identity, never the bearer.
+func WithAdmin(ctx context.Context, actor string) context.Context {
+	return context.WithValue(ctx, adminKey{}, actor)
+}
+
+func AdminFrom(ctx context.Context) string {
+	actor, _ := ctx.Value(adminKey{}).(string)
+	return actor
+}

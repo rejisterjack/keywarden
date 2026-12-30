@@ -12,7 +12,7 @@ export default async function LoginPage({
   if (await hasSession()) redirect("/approvals");
   const { error } = await searchParams;
   const meta = await loadMeta();
-  const demoPw = process.env.KEYWARDEN_DASHBOARD_PASSWORD || "local-demo-password";
+  const showDefault = meta.demo && process.env.KEYWARDEN_DASHBOARD_PASSWORD === "local-demo-password";
 
   return (
     <main className="login">
@@ -27,11 +27,10 @@ export default async function LoginPage({
         {meta.demo ? (
           <p className="banner" style={{ fontSize: "13px" }}>
             This demo holds fictional data. Do not enter real credentials.
-            <br />
-            <strong>Demo Password:</strong> <code>{demoPw}</code>
+            {showDefault && <> Default password <code>local-demo-password</code></>}
           </p>
         ) : null}
-        {error ? <p className="error">{error}</p> : null}
+        {error ? <p role="alert" className="error">Wrong password</p> : null}
         <form action={login}>
           <label htmlFor="password">Dashboard Password</label>
           <input
@@ -39,7 +38,7 @@ export default async function LoginPage({
             name="password"
             type="password"
             autoComplete="current-password"
-            defaultValue={meta.demo ? demoPw : ""}
+            defaultValue={showDefault ? "local-demo-password" : ""}
             required
             autoFocus
           />

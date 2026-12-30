@@ -7,7 +7,7 @@ type Scenario = "read" | "mutate" | "destroy";
 export function HeroInterceptor() {
   const [activeScenario, setActiveScenario] = useState<Scenario>("destroy");
   const [isApproved, setIsApproved] = useState(false);
-  const [copiedToken, setCopiedToken] = useState(false);
+  const [copyLabel, setCopyLabel] = useState("Copy");
 
   const scenarios = {
     read: {
@@ -16,6 +16,7 @@ export function HeroInterceptor() {
       title: "Routine Order Query",
       callPayload: `{
   "jsonrpc": "2.0",
+  "id": 1,
   "method": "tools/call",
   "params": {
     "name": "orders__query",
@@ -24,7 +25,7 @@ export function HeroInterceptor() {
     }
   }
 }`,
-      classification: "READ ONLY (SAFE)",
+      classification: "READ",
       ruleId: "orders-read",
       decisionText: "Forwarded directly to PostgreSQL (orders_owner)",
       latency: "0.38 ms",
@@ -41,6 +42,7 @@ export function HeroInterceptor() {
       title: "High-Risk Customer Refund",
       callPayload: `{
   "jsonrpc": "2.0",
+  "id": 1,
   "method": "tools/call",
   "params": {
     "name": "orders__query",
@@ -66,6 +68,7 @@ export function HeroInterceptor() {
       title: "Prompt Injection Attack",
       callPayload: `{
   "jsonrpc": "2.0",
+  "id": 1,
   "method": "tools/call",
   "params": {
     "name": "orders__query",
@@ -80,26 +83,28 @@ export function HeroInterceptor() {
       latency: "0.19 ms",
       hash: "c04d88e14fa620...33a0",
       upstreamResult: `{
-  "error": {
-    "code": -32603,
-    "message": "Keywarden policy violation: destructive actions are strictly denied"
-  }
+  "isError": true,
+  "content": [{ "type": "text", "text": "denied" }]
 }`
     }
   };
 
   const current = scenarios[activeScenario];
 
-  const handleCopyToken = () => {
-    navigator.clipboard?.writeText("kwt_sup_8819af02b1c4");
-    setCopiedToken(true);
-    setTimeout(() => setCopiedToken(false), 2000);
+  const handleCopyToken = async () => {
+    try {
+      await navigator.clipboard.writeText("kwt_sup_8819af02b1c4");
+      setCopyLabel("Copied!");
+    } catch {
+      setCopyLabel("Copy unavailable");
+    }
+    setTimeout(() => setCopyLabel("Copy"), 2000);
   };
 
   return (
     <section id="interceptor" className="kw-section kw-hero-section">
       <div className="kw-hero-glow" aria-hidden="true" />
-      
+
       <div className="kw-container kw-hero-container">
         {/* Hero Copy */}
         <div className="kw-hero-copy">
@@ -113,14 +118,14 @@ export function HeroInterceptor() {
           </h1>
 
           <p className="kw-hero-subtitle">
-            Keywarden is a least-privilege proxy for AI agent tool calls. Agents get short-lived 
-            15-minute task tokens; real credentials never leave the vault. Safe calls pass instantly, 
+            Keywarden is a least-privilege proxy for AI agent tool calls. Agents get short-lived
+            task tokens instead of upstream credentials. Policy allows routine calls,
             destructive DDL fails fast, and risky mutations pause for human sign-off.
           </p>
 
           <div className="kw-hero-ctas">
             <a href="/login" className="kw-btn-primary kw-btn-lg">
-              <span>Launch Live Demo</span>
+              <span>Open console</span>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <path d="M5 12h14M12 5l7 7-7 7" />
               </svg>
@@ -136,8 +141,8 @@ export function HeroInterceptor() {
           {/* Quick Stats / Micro-proof */}
           <div className="kw-hero-metrics">
             <div className="kw-metric-item">
-              <span className="kw-metric-num">&lt; 0.4 ms</span>
-              <span className="kw-metric-label">Allow-Path Overhead</span>
+              <span className="kw-metric-num">Deny</span>
+              <span className="kw-metric-label">Default Decision</span>
             </div>
             <div className="kw-metric-divider" />
             <div className="kw-metric-item">
@@ -147,7 +152,7 @@ export function HeroInterceptor() {
             <div className="kw-metric-divider" />
             <div className="kw-metric-item">
               <span className="kw-metric-num">SHA-256</span>
-              <span className="kw-metric-label">Merkle Audit Chain</span>
+              <span className="kw-metric-label">Audit Chain</span>
             </div>
           </div>
         </div>
@@ -158,33 +163,30 @@ export function HeroInterceptor() {
           <div className="kw-card-header">
             <div className="kw-card-title-group">
               <span className="kw-dot-indicator" />
-              <span className="kw-card-title">Real-Time Permission Interceptor</span>
+              <span className="kw-card-title">Permission simulator · sample data</span>
             </div>
-            
-            <div className="kw-scenario-tabs" role="tablist">
+
+            <div className="kw-scenario-tabs" role="group" aria-label="Example call">
               <button
-                role="tab"
-                aria-selected={activeScenario === "read"}
+                aria-pressed={activeScenario === "read"}
                 onClick={() => { setActiveScenario("read"); setIsApproved(false); }}
                 className={`kw-tab ${activeScenario === "read" ? "kw-tab-active" : ""}`}
               >
                 Safe Read
               </button>
               <button
-                role="tab"
-                aria-selected={activeScenario === "mutate"}
+                aria-pressed={activeScenario === "mutate"}
                 onClick={() => { setActiveScenario("mutate"); setIsApproved(false); }}
                 className={`kw-tab ${activeScenario === "mutate" ? "kw-tab-active" : ""}`}
               >
-                Risky Mutation (HITL)
+                Update
               </button>
               <button
-                role="tab"
-                aria-selected={activeScenario === "destroy"}
+                aria-pressed={activeScenario === "destroy"}
                 onClick={() => { setActiveScenario("destroy"); setIsApproved(false); }}
                 className={`kw-tab ${activeScenario === "destroy" ? "kw-tab-active" : ""}`}
               >
-                Malicious DDL Attack
+                Drop table
               </button>
             </div>
           </div>
@@ -198,10 +200,10 @@ export function HeroInterceptor() {
                 <button
                   onClick={handleCopyToken}
                   className="kw-token-chip"
-                  title="Click to copy token string"
+                  title="Copy fictional token"
                 >
                   <span className="kw-token-text">Bearer kwt_sup_8819...</span>
-                  <span className="kw-token-copy">{copiedToken ? "Copied!" : "Copy"}</span>
+                  <span className="kw-token-copy">{copyLabel}</span>
                 </button>
               </div>
 
@@ -232,7 +234,7 @@ export function HeroInterceptor() {
                 </span>
               </div>
 
-              <div className="kw-decision-body">
+              <div className="kw-decision-body" aria-live="polite">
                 <div className="kw-decision-narrative">
                   <span className="kw-narrative-label">Enforcement Action:</span>
                   <p className="kw-narrative-text">{current.decisionText}</p>
@@ -263,7 +265,7 @@ export function HeroInterceptor() {
 
               <div className="kw-pane-footer">
                 <div className="kw-footer-tag">
-                  <span className="kw-label">Evaluation:</span>
+                  <span className="kw-label">Example timing</span>
                   <span className="kw-value kw-text-accent">{current.latency}</span>
                 </div>
                 <div className="kw-footer-tag">

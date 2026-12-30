@@ -1,0 +1,66 @@
+# Use a separate project, volume and credentials from the seeded demo.
+name: keywarden-private
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_PASSWORD: ${KEYWARDEN_POSTGRES_PASSWORD:?generate a new database administrator password}
+      KEYWARDEN_DB_PASSWORD: ${KEYWARDEN_DB_PASSWORD:?generate a new application password in hex}
+    volumes:
+      - data:/var/lib/postgresql/data
+      - ./init-selfhost.sql:/docker-entrypoint-initdb.d/01-control.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d keywarden"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  keywarden:
+    build:
+      context: ../..
+      dockerfile: deploy/Dockerfile
+    environment:
+      KEYWARDEN_DATABASE_URL: postgres://keywarden:${KEYWARDEN_DB_PASSWORD:?required}@postgres:5432/keywarden?sslmode=disable
+      KEYWARDEN_ADMIN_TOKEN: ${KEYWARDEN_ADMIN_TOKEN:?required}
+      KEYWARDEN_VAULT_KEY: ${KEYWARDEN_VAULT_KEY:?required}
+      KEYWARDEN_HTTP_ADDR: ":8080"
+      KEYWARDEN_DEMO: "0"
+      KEYWARDEN_SEED: "0"
+      KEYWARDEN_ALLOW_STDIO: "0"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${KEYWARDEN_PROXY_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD", "/keywarden", "ready"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+    stop_grace_period: 25s
+
+  dashboard:
+    build:
+      context: ../../dashboard
+    environment:
+      KEYWARDEN_API_URL: http://keywarden:8080
+      KEYWARDEN_ADMIN_TOKEN: ${KEYWARDEN_ADMIN_TOKEN:?required}
+      KEYWARDEN_DASHBOARD_PASSWORD: ${KEYWARDEN_DASHBOARD_PASSWORD:?required}
+      KEYWARDEN_SESSION_SECRET: ${KEYWARDEN_SESSION_SECRET:?required}
+      KEYWARDEN_COOKIE_SECURE: "1"
+    depends_on:
+      keywarden:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${KEYWARDEN_DASHBOARD_PORT:-3000}:3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/login').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+volumes:
+  data:

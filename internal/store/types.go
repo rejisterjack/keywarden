@@ -122,9 +122,10 @@ type AuditEvent struct {
 
 // VerifyResult is the outcome of walking the hash chain.
 type VerifyResult struct {
-	OK        bool   `json:"ok"`
-	Events    int    `json:"events"`
-	Head      string `json:"head,omitempty"`
-	BrokenSeq int64  `json:"broken_seq,omitempty"`
-	Reason    string `json:"reason,omitempty"`
+	OrgID     uuid.UUID `json:"org_id"`
+	OK        bool      `json:"ok"`
+	Events    int       `json:"events"`
+	Head      string    `json:"head,omitempty"`
+	BrokenSeq int64     `json:"broken_seq,omitempty"`
+	Reason    string    `json:"reason,omitempty"`
 }

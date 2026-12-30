@@ -13,7 +13,7 @@ export function ComparisonTable() {
       feature: "Destructive DDL & Prompt Injections",
       direct: "Full execution. Rogue LLMs can drop tables, alter schema, or truncate historical records without restriction.",
       directBad: true,
-      keywarden: "Fast-Fail Termination (<0.2ms). DDL and dangerous batches are refused before reaching upstream.",
+      keywarden: "The demo policy rejects destructive SQL before contacting the database.",
       keywardenGood: true,
     },
     {
@@ -24,17 +24,17 @@ export function ComparisonTable() {
       keywardenGood: true,
     },
     {
-      feature: "Audit & Non-Repudiation Trail",
+      feature: "Audit Trail",
       direct: "Scattered, incomplete application logs. No proof of LLM request integrity.",
       directBad: true,
-      keywarden: "Append-only, SHA-256 hash-chained Merkle ledger with one-command mathematical verification.",
+      keywarden: "Each organization gets a SHA-256 hash chain. Verify it with one CLI command.",
       keywardenGood: true,
     },
     {
       feature: "Protocol Standard",
       direct: "Ad-hoc SDKs, fragmented custom wrappers, inconsistent error handling.",
       directBad: false,
-      keywarden: "Native Streamable HTTP Model Context Protocol (POST /mcp). Plug-and-play for all MCP clients.",
+      keywarden: "Native Streamable HTTP Model Context Protocol (POST /mcp). POST requests only.",
       keywardenGood: true,
     },
     {
@@ -57,7 +57,7 @@ export function ComparisonTable() {
           </p>
         </div>
 
-        <div className="kw-table-card">
+        <div className="kw-table-card" tabIndex={0} role="region" aria-label="Deployment comparison">
           <table className="kw-comparison-table">
             <thead>
               <tr>

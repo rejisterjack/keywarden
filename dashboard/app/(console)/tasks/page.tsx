@@ -1,87 +1,54 @@
+import Link from "next/link";
 import { ProxyDown } from "@/components/proxy-down";
-import { createTask, revokeTask } from "@/lib/actions";
-import { loadList, when, type Task } from "@/lib/api";
-import { cookies } from "next/headers";
+import { TaskIssuer } from "@/components/task-issuer";
+import { revokeTask } from "@/lib/actions";
+import { loadList, when, type Agent, type Tool, type Task } from "@/lib/api";
 
-export default async function TasksPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ error?: string }>;
-}) {
+export default async function TasksPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
   const { error } = await searchParams;
-  const issued = (await cookies()).get("kw_issued_token")?.value ?? "";
-  const loaded = await loadList<{ tasks: Task[] }>("/v1/tasks");
-  if (loaded.error || !loaded.data) {
-    return <ProxyDown message={loaded.error ?? "request failed"} />;
-  }
-  const body = loaded.data;
+  const [loaded, agents, tools] = await Promise.all([
+    loadList<{ tasks: Task[] }>("/v1/tasks"),
+    loadList<{ agents: Agent[] }>("/v1/agents"),
+    loadList<{ tools: Tool[] }>("/v1/tools"),
+  ]);
+  if (!loaded.data) return <ProxyDown message={loaded.error ?? "Request failed"} />;
+  const now = new Date().getTime();
+  const tasks = (loaded.data.tasks ?? []).map(task => ({
+    ...task,
+    status: task.revoked_at ? "revoked" : Date.parse(task.expires_at) <= now ? "expired" : "active",
+  }));
   return (
     <>
       <h1>Tasks</h1>
-      <p className="lede">
-        A task token is the short-lived credential an agent presents to{" "}
-        <code>POST /mcp</code>. Revoking it stops new calls immediately.
-      </p>
-      {error ? <p className="error">{error}</p> : null}
-      {issued ? (
-        <article className="card">
-          <h2>Issued token</h2>
-          <p className="lede">Copy it now. It stays on this page for two minutes, and it is not put in the address bar.</p>
-          <pre>{issued}</pre>
+      <p className="lede">An agent presents a task token to <code>POST /mcp</code>. Revoking it stops new calls immediately.</p>
+      {error && <p className="error" role="alert">{error}</p>}
+      {agents.error || tools.error ? (
+        <p className="error" role="alert">Could not load agents or tools. Existing tasks can still be revoked.</p>
+      ) : !agents.data?.agents?.length || !tools.data?.tools?.length ? (
+        <p className="empty">Register an <Link href="/agents">agent</Link> and a <Link href="/tools">tool</Link> first.</p>
+      ) : (
+        <TaskIssuer agents={agents.data.agents} tools={tools.data.tools}
+          activeIds={tasks.filter(t => t.status === "active").map(t => t.id)} />
+      )}
+      {tasks.length === 0 && <p className="empty">No tasks yet.</p>}
+      {tasks.map(task => (
+        <article className="card" key={task.id}>
+          <h2>{task.agent_id}</h2>
+          <div className="meta">
+            <span className={`pill ${task.status === "active" ? "ok" : task.status === "revoked" ? "bad" : ""}`}>{task.status}</span>
+            <span className="mono">{task.id}</span>
+            <span>expires {when(task.expires_at)}</span>
+            <span>created {when(task.created_at)}</span>
+            <span>{task.unrestricted ? "all tools" : `tools ${(task.tool_ids ?? []).join(", ") || "—"}`}</span>
+          </div>
+          {task.status === "active" && (
+            <form className="row" action={revokeTask}>
+              <input type="hidden" name="id" value={task.id} />
+              <button className="danger" type="submit">Revoke</button>
+            </form>
+          )}
         </article>
-      ) : null}
-      {body.tasks.length === 0 ? <p className="empty">No tasks yet.</p> : null}
-      {body.tasks.map((task) => {
-        const revoked = Boolean(task.revoked_at);
-        const expired = new Date(task.expires_at).getTime() <= Date.now();
-        const status = revoked ? "revoked" : expired ? "expired" : "active";
-        return (
-          <article className="card" key={task.id}>
-            <h2>{task.agent_id}</h2>
-            <div className="meta">
-              <span className={`pill ${status === "active" ? "ok" : status === "revoked" ? "pending" : ""}`}>
-                {status}
-              </span>
-              <span className="mono">{task.id}</span>
-              <span>expires {when(task.expires_at)}</span>
-              <span>created {when(task.created_at)}</span>
-              <span>
-                {task.unrestricted
-                  ? "all tools"
-                  : `tools ${(task.tool_ids ?? []).join(", ") || "—"}`}
-              </span>
-            </div>
-            {revoked || expired ? null : (
-              <form action={revokeTask}>
-                <input type="hidden" name="id" value={task.id} />
-                <div className="row">
-                  <button className="danger" type="submit">
-                    Revoke
-                  </button>
-                </div>
-              </form>
-            )}
-          </article>
-        );
-      })}
-      <form className="card" action={createTask}>
-        <h2>Issue a task token</h2>
-        <div className="grid">
-          <div>
-            <label htmlFor="task-agent">Agent id</label>
-            <input id="task-agent" name="agent_id" className="mono" required placeholder="support" />
-          </div>
-          <div>
-            <label htmlFor="task-ttl">TTL seconds</label>
-            <input id="task-ttl" name="ttl_seconds" type="number" min={1} max={86400} defaultValue={900} />
-          </div>
-        </div>
-        <label htmlFor="task-tools">Tool ids (comma-separated, blank = all)</label>
-        <input id="task-tools" name="tool_ids" className="mono" placeholder="orders, catalog" />
-        <div className="row">
-          <button type="submit">Create task</button>
-        </div>
-      </form>
+      ))}
     </>
   );
 }

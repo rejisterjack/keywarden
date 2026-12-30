@@ -23,11 +23,12 @@ const (
 // Engine selects the evaluator: "" or "rules" uses the ordered rule list,
 // "rego" evaluates the Rego module in Rego against the call input.
 type Document struct {
-	Version int    `json:"version"`
-	Default string `json:"default,omitempty"`
-	Engine  string `json:"engine,omitempty"`
-	Rego    string `json:"rego,omitempty"`
-	Rules   []Rule `json:"rules"`
+	Version  int    `json:"version"`
+	Default  string `json:"default,omitempty"`
+	Engine   string `json:"engine,omitempty"`
+	Rego     string `json:"rego,omitempty"`
+	Rules    []Rule `json:"rules"`
+	compiled *regoPolicy
 }
 
 // Rule is matched in order. The first match wins.
@@ -75,6 +76,9 @@ func Parse(raw []byte) (Document, []byte, error) {
 	if err := dec.Decode(&doc); err != nil {
 		return Document{}, nil, fmt.Errorf("policy JSON: %w", err)
 	}
+	if !json.Valid(raw) {
+		return Document{}, nil, fmt.Errorf("expected a single policy document")
+	}
 	if err := doc.validate(); err != nil {
 		return Document{}, nil, err
 	}
@@ -85,7 +89,7 @@ func Parse(raw []byte) (Document, []byte, error) {
 	return doc, canon, nil
 }
 
-func (d Document) validate() error {
+func (d *Document) validate() error {
 	if d.Version != 1 {
 		return fmt.Errorf("policy version must be 1")
 	}
@@ -102,7 +106,9 @@ func (d Document) validate() error {
 		if len(d.Rules) > 0 {
 			return fmt.Errorf("engine rego does not accept rules")
 		}
-		return compileRego(d.Rego)
+		var err error
+		d.compiled, err = preparePolicy(d.Rego)
+		return err
 	}
 	if d.Rego != "" {
 		return fmt.Errorf("rego source requires engine rego")
@@ -149,7 +155,7 @@ func (d Document) validate() error {
 // A rego-engine document is evaluated by its compiled module instead.
 func (d Document) Evaluate(in Input) Decision {
 	if d.Engine == "rego" {
-		return evaluateRego(d.Rego, in)
+		return d.evaluateRego(in)
 	}
 	for _, rule := range d.Rules {
 		if !matchField(rule.Match.Agent, in.AgentID) || !matchField(rule.Match.Tool, in.ToolID) || !matchField(rule.Match.Name, in.Name) {
@@ -178,23 +184,51 @@ func (d Document) Evaluate(in Input) Decision {
 	return Decision{Effect: Deny, Reason: reason}
 }
 
-// Visible reports whether any allow or approval rule could match this tool name.
-// Argument predicates are ignored because they are not known at list time.
-// A rego-engine document is visible when the module allows or holds the call
-// with the argument predicates unknown (sql_class empty).
-func (d Document) Visible(agentID, toolID, name string) bool {
+// MayList avoids contacting a tool registration if no rule could expose any
+// of its names. An unconditional deny also shadows all subsequent rules.
+func (d Document) MayList(agentID, toolID string) bool {
 	if d.Engine == "rego" {
-		if visible, ok := evaluateVisible(d.Rego, Input{AgentID: agentID, ToolID: toolID, Name: name}); ok {
-			return visible
-		}
-		decision := evaluateRego(d.Rego, Input{AgentID: agentID, ToolID: toolID, Name: name})
-		return decision.Effect == Allow || decision.Effect == RequireApproval
+		return true
 	}
 	for _, rule := range d.Rules {
-		if rule.Effect != Allow && rule.Effect != RequireApproval {
+		if !matchField(rule.Match.Agent, agentID) || !matchField(rule.Match.Tool, toolID) {
 			continue
 		}
-		if matchField(rule.Match.Agent, agentID) && matchField(rule.Match.Tool, toolID) && matchField(rule.Match.Name, name) {
+		if rule.Effect == Allow || rule.Effect == RequireApproval {
+			return true
+		}
+		if rule.Match.Name == "" && rule.When.SQL == "" {
+			return false
+		}
+	}
+	return false
+}
+
+// Visible considers the first matching rule for each possible argument class.
+// An explicit Rego visibility rule takes precedence, even when undefined.
+func (d Document) Visible(agentID, toolID, name string) bool {
+	return d.VisibleForKind(agentID, toolID, name, "")
+}
+
+// VisibleForKind limits discovery to classes that the dispatcher can actually
+// produce. Only Postgres calls have a SQL class.
+func (d Document) VisibleForKind(agentID, toolID, name, kind string) bool {
+	in := Input{AgentID: agentID, ToolID: toolID, Name: name}
+	if d.Engine == "rego" {
+		return d.regoVisible(in)
+	}
+	classes := []string{"", "read", "mutating", "destructive"}
+	switch kind {
+	case "postgres":
+		classes = classes[1:]
+	case "":
+		// Unspecified tool kind. Check every possible class.
+	default:
+		classes = classes[:1]
+	}
+	for _, class := range classes {
+		in.SQLClass = class
+		if effect := d.Evaluate(in).Effect; effect == Allow || effect == RequireApproval {
 			return true
 		}
 	}

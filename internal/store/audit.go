@@ -12,6 +12,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/rejisterjack/keywarden/internal/canonical"
+	"github.com/rejisterjack/keywarden/internal/redact"
+	"github.com/rejisterjack/keywarden/internal/requestid"
 )
 
 const auditLockSeed uint64 = 7483926150234
@@ -58,9 +60,16 @@ func appendAuditInOrg(ctx context.Context, tx pgx.Tx, orgID uuid.UUID, eventType
 	for k, v := range payload {
 		body[k] = v
 	}
+	if actor := AdminFrom(ctx); actor != "" {
+		body["actor"] = actor
+	}
+	if rid := requestid.From(ctx); rid != "" {
+		body["request_id"] = rid
+	}
+	body["org_id"] = orgID.String()
 	body["event_type"] = eventType
 	body["at"] = time.Now().UTC().Format(time.RFC3339Nano)
-	canon, err := canonical.Bytes(body)
+	canon, err := canonical.Bytes(redact.Value(body))
 	if err != nil {
 		return err
 	}
@@ -75,19 +84,32 @@ func appendAuditInOrg(ctx context.Context, tx pgx.Tx, orgID uuid.UUID, eventType
 }
 
 func (s *Store) ListAudit(ctx context.Context, after int64, limit int) ([]AuditEvent, error) {
+	return s.QueryAudit(ctx, AuditQuery{Cursor: after, Limit: limit})
+}
+
+// AuditQuery uses an exclusive cursor. NewestFirst with cursor zero starts at the head.
+type AuditQuery struct {
+	Cursor      int64
+	Limit       int
+	NewestFirst bool
+	AgentID     string
+}
+
+func (s *Store) QueryAudit(ctx context.Context, query AuditQuery) ([]AuditEvent, error) {
 	orgID, err := s.org(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if limit <= 0 || limit > 500 {
-		limit = 100
+	if query.Limit <= 0 || query.Limit > 500 {
+		query.Limit = 100
 	}
-	rows, err := s.pool.Query(ctx, `
-		SELECT seq, event_type, payload, created_at
-		FROM audit_events
-		WHERE org_id = $1 AND seq > $2
-		ORDER BY seq
-		LIMIT $3`, orgID, after, limit)
+	base := `SELECT seq, event_type, payload, created_at FROM audit_events
+		WHERE org_id = $1 AND ($4::text = '' OR payload::json->>'agent_id' = $4)`
+	page := ` AND seq > $2 ORDER BY seq LIMIT $3`
+	if query.NewestFirst {
+		page = ` AND ($2::bigint = 0 OR seq < $2) ORDER BY seq DESC LIMIT $3`
+	}
+	rows, err := s.pool.Query(ctx, base+page, orgID, query.Cursor, query.Limit, query.AgentID)
 	if err != nil {
 		return nil, err
 	}
@@ -135,24 +157,31 @@ func (s *Store) VerifyAudit(ctx context.Context) (VerifyResult, error) {
 		n++
 		if n == 1 {
 			if len(prevHash) != 32 || !allZero(prevHash) {
-				return VerifyResult{OK: false, Events: n, BrokenSeq: seq, Reason: "genesis hash is not zero"}, nil
+				return VerifyResult{OrgID: orgID, OK: false, Events: n, BrokenSeq: seq, Reason: "genesis hash is not zero"}, nil
 			}
 		} else if !bytesEqual(prevHash, prev) {
-			return VerifyResult{OK: false, Events: n, BrokenSeq: seq, Reason: "previous hash does not match"}, nil
+			return VerifyResult{OrgID: orgID, OK: false, Events: n, BrokenSeq: seq, Reason: "previous hash does not match"}, nil
 		}
-		var decoded map[string]any
+		var decoded struct {
+			EventType string `json:"event_type"`
+			OrgID     string `json:"org_id"`
+		}
 		if err := json.Unmarshal([]byte(payload), &decoded); err != nil {
-			return VerifyResult{OK: false, Events: n, BrokenSeq: seq, Reason: "payload is not JSON"}, nil
+			return VerifyResult{OrgID: orgID, OK: false, Events: n, BrokenSeq: seq, Reason: "payload is not JSON"}, nil
 		}
-		if decoded["event_type"] != eventType {
-			return VerifyResult{OK: false, Events: n, BrokenSeq: seq, Reason: "event type does not match payload"}, nil
+		// Historical events predate the org_id payload field.
+		if decoded.OrgID != "" && decoded.OrgID != orgID.String() {
+			return VerifyResult{OrgID: orgID, OK: false, Events: n, BrokenSeq: seq, Reason: "organization does not match payload"}, nil
+		}
+		if decoded.EventType != eventType {
+			return VerifyResult{OrgID: orgID, OK: false, Events: n, BrokenSeq: seq, Reason: "event type does not match payload"}, nil
 		}
 		mac := sha256.New()
 		_, _ = mac.Write(prevHash)
 		_, _ = mac.Write([]byte(payload))
 		sum := mac.Sum(nil)
 		if !bytesEqual(sum, hash) {
-			return VerifyResult{OK: false, Events: n, BrokenSeq: seq, Reason: "hash mismatch"}, nil
+			return VerifyResult{OrgID: orgID, OK: false, Events: n, BrokenSeq: seq, Reason: "hash mismatch"}, nil
 		}
 		prev = hash
 		head = hash
@@ -160,7 +189,7 @@ func (s *Store) VerifyAudit(ctx context.Context) (VerifyResult, error) {
 	if err := rows.Err(); err != nil {
 		return VerifyResult{}, err
 	}
-	res := VerifyResult{OK: true, Events: n}
+	res := VerifyResult{OrgID: orgID, OK: true, Events: n}
 	if head != nil {
 		res.Head = hex.EncodeToString(head)
 	}

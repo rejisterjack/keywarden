@@ -2,29 +2,32 @@ package config
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/base64"
 	"fmt"
+	"math"
 	"os"
 	"strconv"
 	"strings"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // Config is the process configuration. Secrets come from the environment,
 // never from the database URL's query string in logs.
 type Config struct {
-	DatabaseURL string
-	AdminToken  string
-	VaultKey    []byte
-	HTTPAddr    string
-	Demo        bool
-	RequireDemo bool
-	AllowStdio  bool
-	TrustProxy  bool
-	MCPRate     float64
-	MCPBurst    float64
-	FixtureAddr string
-	FixtureURL  string
-	PublicURL   string
+	DatabaseURL  string
+	AdminToken   string
+	VaultKey     []byte
+	HTTPAddr     string
+	Demo         bool
+	RequireDemo  bool
+	AllowStdio   bool
+	TrustProxy   bool
+	MCPRate      float64
+	MCPBurst     float64
+	FixtureURL   string
+	PublicURL    string
 	Seed         bool
 	DemoLock     bool
 	OrdersDSN    string
@@ -36,20 +39,42 @@ type Config struct {
 func Load() (Config, error) {
 	loadDotEnv()
 	cfg := Config{
-		DatabaseURL: strings.TrimSpace(os.Getenv("KEYWARDEN_DATABASE_URL")),
-		AdminToken:  strings.TrimSpace(os.Getenv("KEYWARDEN_ADMIN_TOKEN")),
-		HTTPAddr:    listenAddr(),
-		Demo:        envBool("KEYWARDEN_DEMO"),
-		RequireDemo: envBool("KEYWARDEN_REQUIRE_DEMO"),
-		AllowStdio:  envBool("KEYWARDEN_ALLOW_STDIO"),
-		TrustProxy:  envBool("KEYWARDEN_TRUST_PROXY"),
-		MCPRate:     envFloat("KEYWARDEN_MCP_RPS", 30),
-		MCPBurst:    envFloat("KEYWARDEN_MCP_BURST", 60),
-		FixtureAddr: envDefault("KEYWARDEN_FIXTURE_ADDR", ""),
-		Seed:         envBool("KEYWARDEN_SEED"),
-		DemoLock:     envBool("KEYWARDEN_DEMO_LOCK"),
+		DatabaseURL:  strings.TrimSpace(os.Getenv("KEYWARDEN_DATABASE_URL")),
+		AdminToken:   strings.TrimSpace(os.Getenv("KEYWARDEN_ADMIN_TOKEN")),
+		HTTPAddr:     listenAddr(),
 		OrdersDSN:    strings.TrimSpace(os.Getenv("KEYWARDEN_ORDERS_DSN")),
-		SingleTenant: envBoolDefault("KEYWARDEN_SINGLE_TENANT", true),
+		SingleTenant: true,
+		MCPRate:      30,
+		MCPBurst:     60,
+	}
+	for key, dest := range map[string]*bool{
+		"KEYWARDEN_DEMO":          &cfg.Demo,
+		"KEYWARDEN_REQUIRE_DEMO":  &cfg.RequireDemo,
+		"KEYWARDEN_ALLOW_STDIO":   &cfg.AllowStdio,
+		"KEYWARDEN_TRUST_PROXY":   &cfg.TrustProxy,
+		"KEYWARDEN_SEED":          &cfg.Seed,
+		"KEYWARDEN_DEMO_LOCK":     &cfg.DemoLock,
+		"KEYWARDEN_SINGLE_TENANT": &cfg.SingleTenant,
+	} {
+		switch strings.ToLower(strings.TrimSpace(os.Getenv(key))) {
+		case "":
+		case "1", "yes", "true", "on":
+			*dest = true
+		case "0", "no", "false", "off":
+			*dest = false
+		default:
+			return Config{}, fmt.Errorf("%s requires a boolean", key)
+		}
+	}
+	for key, dest := range map[string]*float64{"KEYWARDEN_MCP_RPS": &cfg.MCPRate,
+		"KEYWARDEN_MCP_BURST": &cfg.MCPBurst} {
+		if raw := strings.TrimSpace(os.Getenv(key)); raw != "" {
+			v, err := strconv.ParseFloat(raw, 64)
+			if err != nil || math.IsNaN(v) || math.IsInf(v, 0) || v <= 0 {
+				return Config{}, fmt.Errorf("%s requires a finite positive number", key)
+			}
+			*dest = v
+		}
 	}
 	cfg.PublicURL = strings.TrimRight(envDefault("KEYWARDEN_PUBLIC_URL", defaultPublicURL(cfg.HTTPAddr)), "/")
 	if v := strings.TrimSpace(os.Getenv("KEYWARDEN_FIXTURE_URL")); v != "" {
@@ -79,8 +104,22 @@ func Load() (Config, error) {
 	if cfg.DemoLock && !cfg.Demo {
 		return Config{}, fmt.Errorf("KEYWARDEN_DEMO_LOCK requires KEYWARDEN_DEMO")
 	}
-	if cfg.MCPRate <= 0 || cfg.MCPBurst < 1 {
-		return Config{}, fmt.Errorf("MCP rate limit must be positive")
+	if cfg.MCPBurst < 1 {
+		return Config{}, fmt.Errorf("KEYWARDEN_MCP_BURST must be at least one")
+	}
+	if !cfg.Demo || cfg.RequireDemo || cfg.DemoLock {
+		if cfg.AdminToken == "local-dev-admin-token" || bytes.Equal(cfg.VaultKey, bytes.Repeat([]byte{'B'}, 32)) {
+			return Config{}, fmt.Errorf("replace the local demo admin token and vault key before deployment")
+		}
+	}
+	if cfg.Seed {
+		if err := cfg.ValidateSeed(); err != nil {
+			return Config{}, err
+		}
+	} else if cfg.Demo && cfg.OrdersDSN != "" {
+		if err := cfg.checkOrders(); err != nil {
+			return Config{}, err
+		}
 	}
 	return cfg, nil
 }
@@ -108,43 +147,6 @@ func envDefault(key, fallback string) string {
 		return v
 	}
 	return fallback
-}
-
-func envBool(key string) bool {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv(key))) {
-	case "1", "true", "yes", "on":
-		return true
-	default:
-		return false
-	}
-}
-
-// envBoolDefault treats an unset variable as def; an explicit falsey value wins.
-func envBoolDefault(key string, def bool) bool {
-	raw := strings.TrimSpace(os.Getenv(key))
-	if raw == "" {
-		return def
-	}
-	switch strings.ToLower(raw) {
-	case "1", "true", "yes", "on":
-		return true
-	case "0", "false", "no", "off":
-		return false
-	default:
-		return def
-	}
-}
-
-func envFloat(key string, fallback float64) float64 {
-	raw := strings.TrimSpace(os.Getenv(key))
-	if raw == "" {
-		return fallback
-	}
-	n, err := strconv.ParseFloat(raw, 64)
-	if err != nil {
-		return fallback
-	}
-	return n
 }
 
 func listenAddr() string {
@@ -195,4 +197,30 @@ func loadDotEnv() {
 		val = strings.Trim(val, `"'`)
 		_ = os.Setenv(key, val)
 	}
+}
+
+// ValidateSeed is shared by automatic seeding and the standalone seed command.
+func (c Config) ValidateSeed() error {
+	if !c.Demo || !c.SingleTenant {
+		return fmt.Errorf("seeding requires a single-tenant demo")
+	}
+	return c.checkOrders()
+}
+
+func (c Config) checkOrders() error {
+	if c.OrdersDSN == "" {
+		return fmt.Errorf("KEYWARDEN_ORDERS_DSN is required to seed the orders tool")
+	}
+	control, err := pgx.ParseConfig(c.DatabaseURL)
+	if err != nil {
+		return fmt.Errorf("invalid KEYWARDEN_DATABASE_URL")
+	}
+	orders, err := pgx.ParseConfig(c.OrdersDSN)
+	if err != nil {
+		return fmt.Errorf("invalid KEYWARDEN_ORDERS_DSN")
+	}
+	if control.Database == orders.Database && control.Host == orders.Host && control.Port == orders.Port {
+		return fmt.Errorf("the demo orders database must be separate from the control database")
+	}
+	return nil
 }

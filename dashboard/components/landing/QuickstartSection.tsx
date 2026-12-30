@@ -3,8 +3,8 @@
 import { useState } from "react";
 
 export function QuickstartSection() {
-  const [copiedCompose, setCopiedCompose] = useState(false);
-  const [copiedCli, setCopiedCli] = useState(false);
+  const [copiedCompose, setCopiedCompose] = useState("");
+  const [copiedCli, setCopiedCli] = useState("");
 
   const composeCmd = `docker compose -f deploy/compose/docker-compose.yml up --build`;
 
@@ -17,18 +17,22 @@ keywarden policy apply examples/policy.json
 # Mathematically verify the SHA-256 audit chain
 keywarden audit verify`;
 
-  const copy = (text: string, setFn: (v: boolean) => void) => {
-    navigator.clipboard?.writeText(text);
-    setFn(true);
-    setTimeout(() => setFn(false), 2000);
+  const copy = async (text: string, setFn: (v: string) => void) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setFn("Copied!");
+    } catch {
+      setFn("Select text below");
+    }
+    setTimeout(() => setFn(""), 2000);
   };
 
   return (
     <section id="quickstart" className="kw-section kw-quickstart-section">
       <div className="kw-container">
         <div className="kw-section-header">
-          <span className="kw-section-tag">Production Quickstart</span>
-          <h2 className="kw-section-title">Up and Running in 60 Seconds</h2>
+          <span className="kw-section-tag">Local quickstart</span>
+          <h2 className="kw-section-title">Run the fictional demo</h2>
           <p className="kw-section-subtitle">
             Docker Compose boots PostgreSQL, the Keywarden Go proxy on <code>:8080</code>, and the operator dashboard on <code>:3000</code>.
           </p>
@@ -38,12 +42,12 @@ keywarden audit verify`;
           {/* Card 1: Docker Compose */}
           <div className="kw-card kw-code-card">
             <div className="kw-code-header">
-              <span className="kw-terminal-label">Option 1: Complete Docker Stack</span>
+              <span className="kw-terminal-label">1. Start from the repository root</span>
               <button
                 onClick={() => copy(composeCmd, setCopiedCompose)}
                 className="kw-copy-btn"
               >
-                {copiedCompose ? "Copied!" : "Copy Command"}
+                {copiedCompose || "Copy Command"}
               </button>
             </div>
             <pre className="kw-terminal-code">
@@ -57,19 +61,19 @@ keywarden audit verify`;
           {/* Card 2: CLI Operations */}
           <div className="kw-card kw-code-card">
             <div className="kw-code-header">
-              <span className="kw-terminal-label">Option 2: Native CLI Workflow</span>
+              <span className="kw-terminal-label">2. Use the installed CLI</span>
               <button
                 onClick={() => copy(cliSnippet, setCopiedCli)}
                 className="kw-copy-btn"
               >
-                {copiedCli ? "Copied!" : "Copy Commands"}
+                {copiedCli || "Copy Commands"}
               </button>
             </div>
             <pre className="kw-terminal-code">
               <code>{cliSnippet}</code>
             </pre>
             <div className="kw-card-foot">
-              <span className="kw-hint">Talks directly to running Keywarden proxy on <code>KEYWARDEN_URL</code>.</span>
+              <span className="kw-hint">Set <code>KEYWARDEN_ADMIN_TOKEN</code> and <code>KEYWARDEN_URL</code>.</span>
             </div>
           </div>
         </div>

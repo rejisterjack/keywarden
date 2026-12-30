@@ -16,7 +16,7 @@ docker compose -f deploy/compose/docker-compose.yml up --build
 
 Open http://localhost:3000 and sign in with `local-demo-password`. The proxy is on http://localhost:8080.
 
-The public demo is https://keywarden.rejisterjack.com. Sign in with `U8qeBSAVI7qFJbWy`. It holds fictional data only.
+The optional [hosted demo](https://keywarden.rejisterjack.com) returned HTTP 402 on 30 December 2026. Use the local demo while hosting is unavailable. See [release verification](docs/status/RELEASE_VERIFICATION.md) for the current gate results.
 
 Then, from another shell:
 
@@ -25,9 +25,9 @@ export KEYWARDEN_ADMIN_TOKEN=local-dev-admin-token
 ./scripts/quickstart.sh
 ```
 
-You should see a `SELECT` succeed, a `DROP` come back denied, and a `DELETE` complete only after the script approves it. `audit verify` reports the chain intact. The same approval is waiting in the dashboard if you get there first.
+You should see a `SELECT` succeed, a `DROP` come back denied, and a `DELETE` complete only after the script approves it. `audit verify` reports the chain intact. The script rejects one request, approves a second zero-row deletion and verifies order 1042 still exists. It uses only its own request IDs. The unlocked demo also creates two synthetic organizations to test isolation.
 
-The Compose defaults are public. They are for the fictional demo. Generate your own vault key, admin token, and dashboard password before you store anything real, and turn demo mode off. See [docs/deploy.md](docs/deploy.md).
+The Compose defaults are public. They are for the fictional demo. For real use, start the separate [private stack](docs/deploy.md#real-self-host) with fresh secrets and an empty volume. See [docs/deploy.md](docs/deploy.md).
 
 ## Use it
 
@@ -41,7 +41,7 @@ The Compose defaults are public. They are for the fictional demo. Generate your 
 export KEYWARDEN_URL=http://127.0.0.1:8080
 export KEYWARDEN_ADMIN_TOKEN=local-dev-admin-token
 
-keywarden task create --agent support --ttl 15m
+keywarden task create --agent support --ttl 15m --tool orders
 keywarden policy apply examples/policy.json
 keywarden audit verify
 keywarden version
@@ -58,7 +58,7 @@ keywarden org token --org <org-id> --label ci
 
 ## What a policy looks like
 
-Rules are matched in order. The first match wins. If none match, the call is denied. A policy can also set `"engine": "rego"` and carry a Rego module instead of rules; the module decides `allow`, `deny`, or `require_approval` from the same call input. See [examples/policy.rego.json](../examples/policy.rego.json).
+Rules are matched in order. The first match wins. If none match, the call is denied. A policy can also set `"engine": "rego"` and carry a Rego module instead of rules; the module decides `allow`, `deny`, or `require_approval` from the same call input. See [examples/policy.rego.json](examples/policy.rego.json).
 
 ```json
 {
@@ -85,16 +85,18 @@ Rules are matched in order. The first match wins. If none match, the call is den
 
 ## Tenancy
 
-Compose defaults to one organization (`KEYWARDEN_SINGLE_TENANT=1`). Agents, tools, policies, approvals, and the audit chain are org-scoped. Set `KEYWARDEN_SINGLE_TENANT=0`, then `POST /v1/orgs` (or `keywarden org create`) with the process `KEYWARDEN_ADMIN_TOKEN` to create tenants and receive per-org `kwa_…` admin tokens.
+Compose defaults to one organization (`KEYWARDEN_SINGLE_TENANT=1`). Agents, tools, policies, approvals, and the audit chain are org-scoped. On a private deployment with seeding disabled, set `KEYWARDEN_SINGLE_TENANT=0`, then `POST /v1/orgs` (or `keywarden org create`) with the process `KEYWARDEN_ADMIN_TOKEN` to create tenants and receive per-org `kwa_…` admin tokens.
 
 ## Develop
 
-Go 1.27.4. Integration tests need Postgres:
+Use Go 1.27.5 and Node 24 to match CI. Integration tests **truncate the target database**. Point this command at an isolated disposable Postgres database.
 
 ```bash
 export KEYWARDEN_TEST_DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/keywarden?sslmode=disable
 go test ./...
 ```
+
+Run `python3 -B scripts/verify-selfhost.py` from the root to exercise a new private Compose stack with temporary credentials. It removes the test project on exit. See [testing](docs/testing.md) for the remaining gates.
 
 The dashboard is the Next.js app in `dashboard/`. It needs `KEYWARDEN_API_URL`, `KEYWARDEN_ADMIN_TOKEN`, `KEYWARDEN_DASHBOARD_PASSWORD`, and `KEYWARDEN_SESSION_SECRET`.
 

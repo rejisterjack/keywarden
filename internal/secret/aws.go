@@ -1,7 +1,7 @@
 package secret
 
 import (
-	"bytes"
+	"net"
 	"net/url"
 	"strings"
 
@@ -38,8 +38,8 @@ var httpMethods = map[string]bool{
 	"GET": true, "POST": true, "PUT": true, "PATCH": true, "DELETE": true, "HEAD": true,
 }
 
-// validatePlainHTTP checks an http tool. The base URL must be a public http or
-// https origin without credentials, and the secret may only carry headers.
+// validatePlainHTTP checks an http tool. The base URL must be an HTTPS
+// origin (or loopback HTTP) without credentials, and the secret may only carry headers.
 func validatePlainHTTP(config []byte, sec Secret) error {
 	cfg, err := decodePlainHTTP(config)
 	if err != nil {
@@ -65,12 +65,8 @@ func validatePlainHTTP(config []byte, sec Secret) error {
 
 func decodePlainHTTP(config []byte) (PlainHTTPConfig, error) {
 	var cfg PlainHTTPConfig
-	if len(bytes.TrimSpace(config)) == 0 {
-		return cfg, fail.New(400, "config is required")
-	}
-	dec := strictDecoder(config)
-	if err := dec.Decode(&cfg); err != nil {
-		return cfg, fail.New(400, "config must be a JSON object")
+	if err := decodeConfig(config, &cfg); err != nil {
+		return cfg, err
 	}
 	return cfg, nil
 }
@@ -78,12 +74,8 @@ func decodePlainHTTP(config []byte) (PlainHTTPConfig, error) {
 // ValidateAWS checks an aws_http tool config and secret.
 func ValidateAWS(config []byte, sec Secret) error {
 	var cfg AWSConfig
-	if len(bytes.TrimSpace(config)) == 0 {
-		return fail.New(400, "config is required")
-	}
-	dec := strictDecoder(config)
-	if err := dec.Decode(&cfg); err != nil {
-		return fail.New(400, "config must be a JSON object")
+	if err := decodeConfig(config, &cfg); err != nil {
+		return err
 	}
 	if !awsServices[strings.ToLower(cfg.Service)] {
 		return fail.New(400, "aws config service is not in the supported set")
@@ -158,29 +150,29 @@ func PlainHTTP(config, secretRaw []byte) (PlainHTTPConfig, Secret, error) {
 // AWS decodes an aws_http tool's public config.
 func AWS(config []byte) (AWSConfig, error) {
 	var cfg AWSConfig
-	if len(bytes.TrimSpace(config)) == 0 {
-		return cfg, fail.New(400, "config is required")
+	if err := decodeConfig(config, &cfg); err != nil {
+		return cfg, err
 	}
-	dec := strictDecoder(config)
-	if err := dec.Decode(&cfg); err != nil {
-		return cfg, fail.New(400, "config must be a JSON object")
-	}
+	cfg.Service = strings.ToLower(cfg.Service)
 	return cfg, nil
 }
 
 func validateBaseURL(raw, label string) error {
 	u, err := url.Parse(raw)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
 		return fail.New(400, label+" must be http or https")
 	}
 	if u.User != nil {
 		return fail.New(400, label+" must not contain credentials")
 	}
-	host := strings.ToLower(u.Hostname())
+	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+	if u.Scheme != "https" && host != "localhost" && !net.ParseIP(host).IsLoopback() {
+		return fail.New(400, label+" must use HTTPS outside loopback")
+	}
 	if host == "169.254.169.254" || host == "metadata.google.internal" {
 		return fail.New(400, label+" must not point at a cloud metadata address")
 	}
-	if u.Path != "" && u.Path != "/" {
+	if (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
 		return fail.New(400, label+" must be an origin without a path")
 	}
 	return nil
@@ -205,7 +197,7 @@ func validateMethodsAndPrefix(methods []string, prefix string) error {
 		seen[upper] = true
 	}
 	if prefix != "" {
-		if !strings.HasPrefix(prefix, "/") || strings.Contains(prefix, "?") || strings.Contains(prefix, "#") ||
+		if !strings.HasPrefix(prefix, "/") || strings.ContainsAny(prefix, "?#%\\\r\n\x00") || strings.Contains(prefix, "//") ||
 			strings.Contains(prefix, "..") || len(prefix) > 256 {
 			return fail.New(400, "config path_prefix must be a simple path prefix")
 		}

@@ -1,7 +1,6 @@
 package secret
 
 import (
-	"bytes"
 	"strings"
 
 	"github.com/rejisterjack/keywarden/internal/fail"
@@ -41,8 +40,8 @@ func validateCloudHTTP(kind string, config []byte, sec Secret) error {
 	if strings.TrimSpace(sec.AccessToken) == "" {
 		return fail.New(400, kind+" secret requires access_token")
 	}
-	if len(sec.AccessToken) > 16*1024 {
-		return fail.New(400, kind+" secret access_token is too long")
+	if len(sec.AccessToken) > 16*1024 || strings.ContainsAny(sec.AccessToken, "\r\n\x00") {
+		return fail.New(400, kind+" secret access_token is invalid")
 	}
 	if sec.DSN != "" {
 		return fail.New(400, kind+" secret does not take dsn")
@@ -63,12 +62,8 @@ func validateCloudHTTP(kind string, config []byte, sec Secret) error {
 
 func decodeCloudHTTP(config []byte) (CloudHTTPConfig, error) {
 	var cfg CloudHTTPConfig
-	if len(bytes.TrimSpace(config)) == 0 {
-		return cfg, fail.New(400, "config is required")
-	}
-	dec := strictDecoder(config)
-	if err := dec.Decode(&cfg); err != nil {
-		return cfg, fail.New(400, "config must be a JSON object")
+	if err := decodeConfig(config, &cfg); err != nil {
+		return cfg, err
 	}
 	return cfg, nil
 }

@@ -238,8 +238,12 @@ func TestUpstreamFailureIsAudited(t *testing.T) {
 	before := h.adminJSON(http.MethodGet, "/v1/audit", nil)
 	token := h.taskToken()
 	got := h.mcp(token, "tools/call", `{"name":"billingapi__request","arguments":{"method":"GET","path":"/v1/ping"}}`)
-	if !strings.Contains(got.raw, "500") {
+	if !got.isError || !strings.Contains(got.raw, "500") {
 		t.Fatalf("upstream 500 body = %s", got.raw)
+	}
+	latest := string(h.adminRaw(http.MethodGet, "/v1/audit?before=0&limit=1", nil))
+	if !strings.Contains(latest, `"http_status":500`) || !strings.Contains(latest, `"upstream_status":"error"`) || strings.Contains(latest, "nope") {
+		t.Fatalf("HTTP failure missing in completion event: %s", latest)
 	}
 	after := h.adminJSON(http.MethodGet, "/v1/audit", nil)
 	beforeN := countEvents(before)

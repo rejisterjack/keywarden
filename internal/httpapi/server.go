@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -68,10 +69,11 @@ func (s *Server) Handler() http.Handler {
 func (s *Server) wrap(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id := r.Header.Get("X-Request-Id")
-		if id == "" || len(id) > 128 || strings.ContainsAny(id, " \r\n") {
+		if id == "" || len(id) > 128 || strings.ContainsAny(id, " \t\r\n") || redact.String(id) != id {
 			id = uuid.NewString()
 		}
 		w.Header().Set("X-Request-Id", id)
+		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		r = r.WithContext(requestid.With(r.Context(), id))
 		sw := &statusWriter{ResponseWriter: w, code: 200}
@@ -85,14 +87,14 @@ func (s *Server) wrap(next http.Handler) http.Handler {
 		if needsAdmin(r.URL.Path) {
 			tok := bearer(r)
 			if isOrgRoute(r.URL.Path) && store.AuthenticateBootstrap(tok, s.Cfg.AdminToken) {
-				r = r.WithContext(withBootstrap(r.Context()))
+				r = r.WithContext(withBootstrap(store.WithAdmin(r.Context(), "process-admin")))
 			} else {
-				orgID, err := s.Store.AuthenticateAdmin(r.Context(), tok, s.Cfg.AdminToken)
+				orgID, actor, err := s.Store.AuthenticateAdminIdentity(r.Context(), tok, s.Cfg.AdminToken)
 				if err != nil {
-					writeError(sw, http.StatusUnauthorized, "unauthorized")
+					s.fail(sw, err)
 					return
 				}
-				r = r.WithContext(store.WithOrg(r.Context(), orgID))
+				r = r.WithContext(store.WithAdmin(store.WithOrg(r.Context(), orgID), actor))
 			}
 		}
 		if s.locked(r) {
@@ -101,7 +103,7 @@ func (s *Server) wrap(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(sw, r)
 		if s.Log != nil && r.URL.Path != "/healthz" && r.URL.Path != "/readyz" {
-			s.Log.Info("request", "method", r.Method, "path", r.URL.Path, "status", sw.code, "request_id", id)
+			s.Log.Info("request", "method", r.Method, "path", redact.String(r.URL.Path), "status", sw.code, "request_id", id)
 		}
 	})
 }
@@ -111,7 +113,8 @@ func (s *Server) locked(r *http.Request) bool {
 		return false
 	}
 	switch {
-	case strings.HasPrefix(r.URL.Path, "/v1/agents"),
+	case isOrgRoute(r.URL.Path),
+		strings.HasPrefix(r.URL.Path, "/v1/agents"),
 		strings.HasPrefix(r.URL.Path, "/v1/tools"),
 		strings.HasPrefix(r.URL.Path, "/v1/policies"):
 		return true
@@ -170,7 +173,7 @@ func (s *Server) meta(w http.ResponseWriter, _ *http.Request) {
 func (s *Server) mcp(w http.ResponseWriter, r *http.Request) {
 	task, err := s.Store.Authenticate(r.Context(), bearer(r))
 	if err != nil {
-		writeError(w, http.StatusUnauthorized, "unauthorized")
+		s.fail(w, err)
 		return
 	}
 	ctx := store.WithOrg(r.Context(), task.OrgID)
@@ -213,12 +216,7 @@ func (s *Server) createOrg(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &body) {
 		return
 	}
-	org, err := s.Store.CreateOrganization(r.Context(), body.Slug, body.Name)
-	if err != nil {
-		s.fail(w, err)
-		return
-	}
-	token, err := s.Store.IssueOrgAdminToken(r.Context(), org.ID, body.Label)
+	org, token, err := s.Store.CreateOrganizationWithToken(r.Context(), body.Slug, body.Name, body.Label)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -242,18 +240,8 @@ func (s *Server) issueOrgToken(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Label string `json:"label"`
 	}
-	raw, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON")
+	if !decodeBody(w, r, &body, true) {
 		return
-	}
-	if len(strings.TrimSpace(string(raw))) > 0 {
-		dec := json.NewDecoder(strings.NewReader(string(raw)))
-		dec.DisallowUnknownFields()
-		if err := dec.Decode(&body); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid JSON")
-			return
-		}
 	}
 	token, err := s.Store.IssueOrgAdminToken(r.Context(), id, body.Label)
 	if err != nil {
@@ -353,9 +341,8 @@ func (s *Server) activePolicy(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) applyPolicy(w http.ResponseWriter, r *http.Request) {
-	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid policy")
+	var body json.RawMessage
+	if !decode(w, r, &body) {
 		return
 	}
 	item, err := s.Store.ApplyPolicy(r.Context(), body)
@@ -377,18 +364,25 @@ func (s *Server) listTasks(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		AgentID    string    `json:"agent_id"`
-		TTLSeconds int       `json:"ttl_seconds"`
-		ToolIDs    *[]string `json:"tool_ids"`
+		AgentID    string          `json:"agent_id"`
+		TTLSeconds json.RawMessage `json:"ttl_seconds"`
+		ToolIDs    json.RawMessage `json:"tool_ids"`
 	}
 	if !decode(w, r, &body) {
 		return
 	}
-	var tools []string
-	if body.ToolIDs != nil {
-		tools = *body.ToolIDs
+	// Only omission selects the defaults. Validate before converting to duration.
+	var seconds int
+	if body.TTLSeconds != nil && (json.Unmarshal(body.TTLSeconds, &seconds) != nil || seconds < 1 || seconds > 86400) {
+		writeError(w, http.StatusBadRequest, "ttl_seconds must be between 1 and 86400")
+		return
 	}
-	task, raw, err := s.Store.IssueTask(r.Context(), body.AgentID, tools, time.Duration(body.TTLSeconds)*time.Second)
+	var tools []string
+	if body.ToolIDs != nil && (json.Unmarshal(body.ToolIDs, &tools) != nil || len(tools) == 0) {
+		writeError(w, http.StatusBadRequest, "tool_ids must be a nonempty list or omitted")
+		return
+	}
+	task, raw, err := s.Store.IssueTask(r.Context(), body.AgentID, tools, time.Duration(seconds)*time.Second)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -443,7 +437,7 @@ func (s *Server) decideApproval(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "decision must be approve or deny")
 		return
 	}
-	item, err := s.Store.Decide(r.Context(), id, approve, body.Comment, "admin")
+	item, err := s.Store.Decide(r.Context(), id, approve, body.Comment, store.AdminFrom(r.Context()))
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -452,9 +446,39 @@ func (s *Server) decideApproval(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) listAudit(w http.ResponseWriter, r *http.Request) {
-	after, _ := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)
-	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	items, err := s.Store.ListAudit(r.Context(), after, limit)
+	q := r.URL.Query()
+	key := "after"
+	if q.Has("before") {
+		if q.Has("after") {
+			writeError(w, http.StatusBadRequest, "specify either before or after")
+			return
+		}
+		key = "before"
+	}
+	var cursor int64
+	var err error
+	if q.Has(key) {
+		cursor, err = strconv.ParseInt(q.Get(key), 10, 64)
+		if err != nil || cursor < 0 {
+			writeError(w, http.StatusBadRequest, "invalid audit cursor")
+			return
+		}
+	}
+	limit := 100
+	if q.Has("limit") {
+		limit, err = strconv.Atoi(q.Get("limit"))
+		if err != nil || limit < 1 || limit > 500 {
+			writeError(w, http.StatusBadRequest, "limit must be between 1 and 500")
+			return
+		}
+	}
+	agent := q.Get("agent_id")
+	if agent == "" {
+		agent = q.Get("agent")
+	}
+	items, err := s.Store.QueryAudit(r.Context(), store.AuditQuery{
+		Cursor: cursor, Limit: limit, NewestFirst: key == "before", AgentID: agent,
+	})
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -474,7 +498,7 @@ func (s *Server) verifyAudit(w http.ResponseWriter, r *http.Request) {
 func (s *Server) fail(w http.ResponseWriter, err error) {
 	var fe *fail.Error
 	if errors.As(err, &fe) {
-		writeError(w, fe.Status, fe.Error())
+		writeError(w, fe.Status, redact.String(fe.Error()))
 		return
 	}
 	if s.Log != nil {
@@ -495,9 +519,27 @@ func approvalDecision(v string) (approve bool, ok bool) {
 }
 
 func decode(w http.ResponseWriter, r *http.Request, dst any) bool {
-	dec := json.NewDecoder(io.LimitReader(r.Body, 1<<20))
+	return decodeBody(w, r, dst, false)
+}
+
+func decodeBody(w http.ResponseWriter, r *http.Request, dst any, optional bool) bool {
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+	if err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			writeError(w, http.StatusRequestEntityTooLarge, "request body is too large")
+		} else {
+			writeError(w, http.StatusBadRequest, "invalid JSON")
+		}
+		return false
+	}
+	raw = bytes.TrimSpace(raw)
+	if optional && len(raw) == 0 {
+		return true
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(dst); err != nil {
+	if len(raw) == 0 || raw[0] != '{' || dec.Decode(dst) != nil || dec.Decode(new(any)) != io.EOF {
 		writeError(w, http.StatusBadRequest, "invalid JSON")
 		return false
 	}

@@ -1,3 +1,4 @@
+import { ToolFields } from "@/components/tool-fields";
 import { ProxyDown } from "@/components/proxy-down";
 import { createTool, deleteTool } from "@/lib/actions";
 import { loadList, loadMeta, pretty, when, type Tool } from "@/lib/api";
@@ -12,13 +13,15 @@ export default async function ToolsPage({
   if (loaded.error || !loaded.data) {
     return <ProxyDown message={loaded.error ?? "request failed"} />;
   }
-  const body = loaded.data;
+  const tools = loaded.data.tools ?? [];
+  const catalog = tools.find(t => t.seeded && t.id === "catalog");
   return (
     <>
       <h1>Tools</h1>
       <p className="lede">Real credentials are sealed here and never shown again. Agents receive a task token, not the secret.</p>
-      {error ? <p className="error">{error}</p> : null}
-      {body.tools.map((tool) => (
+      {error ? <p className="error" role="alert">{error}</p> : null}
+      {tools.length === 0 && <p className="empty">No tools yet.</p>}
+      {tools.map((tool) => (
         <article className="card" key={tool.id}>
           <h2>{tool.name}</h2>
           <div className="meta">
@@ -53,20 +56,7 @@ export default async function ToolsPage({
               <input id="tool-name" name="name" required placeholder="Orders database" />
             </div>
           </div>
-          <label htmlFor="kind">Kind</label>
-          <select id="kind" name="kind" defaultValue="mcp_http">
-            <option value="mcp_http">MCP over HTTP</option>
-            <option value="postgres">Postgres query</option>
-            <option value="mcp_stdio">MCP over stdio</option>
-            <option value="http">HTTP API</option>
-            <option value="aws_http">AWS SigV4 HTTP</option>
-            <option value="gcp_http">GCP Bearer HTTP</option>
-            <option value="azure_http">Azure Bearer HTTP</option>
-          </select>
-          <label htmlFor="config">Config JSON</label>
-          <textarea id="config" name="config" className="mono" defaultValue='{"url":"http://127.0.0.1:8090/mcp"}' />
-          <label htmlFor="secret">Secret JSON</label>
-          <textarea id="secret" name="secret" className="mono" required placeholder='{"headers":{"Authorization":"Bearer ..."}}' />
+          <ToolFields demo={meta.demo} fixture={(catalog?.config as { url?: string })?.url} />
           <div className="row">
             <button type="submit">Save tool</button>
           </div>

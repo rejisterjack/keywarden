@@ -9,7 +9,7 @@ export function ArchitectureDiagram() {
     {
       num: "01",
       name: "Ephemeral Task Scoping",
-      desc: "Agent requests a temporary task token (kwt_...) scoped to specific tool IDs. Root keys never touch LLM memory. Default lifetime is 15 minutes.",
+      desc: "An operator issues a temporary task token (kwt_...) scoped to specific tool IDs. Root keys never touch LLM memory. Default lifetime is 15 minutes.",
       tech: "POST /v1/tasks",
       code: "kwt_sup_8819af02b1c4 (Expires in 15m)"
     },
@@ -37,7 +37,7 @@ export function ArchitectureDiagram() {
     {
       num: "05",
       name: "SHA-256 Hash Chaining",
-      desc: "Before returning the response to the agent, Keywarden writes an immutable audit record linking to the previous block's SHA-256 hash. Verifiable at any time.",
+      desc: "Before returning the response to the agent, Keywarden writes an audit record linking to the previous block's SHA-256 hash. Verifiable at any time.",
       tech: "Per-Org Advisory Lock",
       code: "GET /v1/audit/verify -> Intact"
     }
@@ -59,6 +59,7 @@ export function ArchitectureDiagram() {
           {steps.map((step, idx) => (
             <button
               key={idx}
+              aria-pressed={idx === activeStep}
               onClick={() => setActiveStep(idx)}
               className={`kw-arch-node ${activeStep === idx ? "kw-arch-node-active" : ""}`}
             >
@@ -88,8 +89,8 @@ export function ArchitectureDiagram() {
               <span className="kw-spec-val font-mono">Streamable HTTP (JSON-RPC)</span>
             </div>
             <div className="kw-spec-item">
-              <span className="kw-spec-label">Latency Profile:</span>
-              <span className="kw-spec-val font-mono kw-text-accent">&lt; 0.4 ms (in-memory)</span>
+              <span className="kw-spec-label">Default policy</span>
+              <span className="kw-spec-val font-mono kw-text-accent">Deny unmatched calls</span>
             </div>
             <div className="kw-spec-item">
               <span className="kw-spec-label">Supported Upstreams:</span>

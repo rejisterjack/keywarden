@@ -1,19 +1,6 @@
-"use client";
-
-import { useState } from "react";
+import Link from "next/link";
 
 export function AuditLedgerExplorer() {
-  const [verifying, setVerifying] = useState(false);
-  const [verified, setVerified] = useState(true);
-
-  const handleVerify = () => {
-    setVerifying(true);
-    setTimeout(() => {
-      setVerifying(false);
-      setVerified(true);
-    }, 600);
-  };
-
   const blocks = [
     {
       seq: 104,
@@ -27,7 +14,7 @@ export function AuditLedgerExplorer() {
     },
     {
       seq: 105,
-      eventType: "tool.intercepted",
+      eventType: "tool_call.pending",
       timestamp: "2026-11-09 01:23:52 UTC",
       actor: "agent:support",
       tool: "orders__query (mutating)",
@@ -37,7 +24,7 @@ export function AuditLedgerExplorer() {
     },
     {
       seq: 106,
-      eventType: "approval.granted",
+      eventType: "approval.decided",
       timestamp: "2026-11-09 01:23:58 UTC",
       actor: "secops:jack",
       tool: "orders__query (id: 1042)",
@@ -61,22 +48,8 @@ export function AuditLedgerExplorer() {
 
         <div className="kw-audit-card">
           <div className="kw-audit-toolbar">
-            <div className="kw-audit-status">
-              <span className={`kw-verify-badge ${verified ? "kw-verify-ok" : ""}`}>
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                  <path d="M20 6L9 17l-5-5" />
-                </svg>
-                <span>keywarden audit verify: CHAIN INTACT (3/3 BLOCKS)</span>
-              </span>
-            </div>
-
-            <button
-              onClick={handleVerify}
-              disabled={verifying}
-              className="kw-btn-secondary kw-btn-sm"
-            >
-              {verifying ? "Recomputing Hashes..." : "Recompute SHA-256 Chain"}
-            </button>
+            <span className="kw-verify-badge kw-verify-ok">Illustrative audit records</span>
+            <Link href="/audit" className="kw-btn-secondary kw-btn-sm">Verify your chain →</Link>
           </div>
 
           <div className="kw-audit-blocks">
@@ -106,7 +79,7 @@ export function AuditLedgerExplorer() {
                 </div>
 
                 <div className="kw-block-footer">
-                  <span className="kw-seal-pill">HMAC Sealed</span>
+                  <span className="kw-seal-pill">SHA-256</span>
                   <span className="kw-advisory-pill">Advisory Locked Per-Org</span>
                 </div>
               </div>
@@ -115,7 +88,7 @@ export function AuditLedgerExplorer() {
 
           <div className="kw-audit-footer-note">
             <span>Verify anytime from CLI:</span>
-            <code className="kw-inline-code">keywarden audit verify --org 00000000-0000-4000-8000-000000000001</code>
+            <code className="kw-inline-code">keywarden audit verify</code>
           </div>
         </div>
       </div>

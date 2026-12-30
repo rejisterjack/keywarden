@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
-export function Navbar({ hasSession }: { hasSession: boolean }) {
+export function Navbar({ hasSession, version }: { hasSession: boolean; version?: string }) {
   const [scrolled, setScrolled] = useState(false);
 
   useEffect(() => {
@@ -26,11 +26,11 @@ export function Navbar({ hasSession }: { hasSession: boolean }) {
             </svg>
           </div>
           <span className="kw-brand-name">Keywarden</span>
-          <span className="kw-badge-pill">v0.1.1</span>
+          {version && <span className="kw-badge-pill">{version}</span>}
         </Link>
 
         <nav className="kw-nav-links" aria-label="Main Navigation">
-          <a href="#interceptor">Live Sandbox</a>
+          <a href="#interceptor">Simulator</a>
           <a href="#architecture">Architecture</a>
           <a href="#policy">Policy Engine</a>
           <a href="#audit">Audit Ledger</a>
@@ -61,7 +61,7 @@ export function Navbar({ hasSession }: { hasSession: boolean }) {
             </Link>
           ) : (
             <Link href="/login" className="kw-btn-primary">
-              <span>Live Demo Console</span>
+              <span>Sign in</span>
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <path d="M5 12h14M12 5l7 7-7 7" />
               </svg>

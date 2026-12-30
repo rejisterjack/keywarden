@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/rejisterjack/keywarden/internal/fail"
 	"github.com/rejisterjack/keywarden/internal/slug"
 )
@@ -36,21 +37,49 @@ func (s *Store) EnsureDefaultOrg(ctx context.Context) error {
 
 // CreateOrganization inserts a tenant. Used in multi-tenant mode.
 func (s *Store) CreateOrganization(ctx context.Context, slugID, name string) (Organization, error) {
+	org, _, err := s.createOrganization(ctx, slugID, name, nil)
+	return org, err
+}
+
+// CreateOrganizationWithToken creates both records atomically for bootstrap.
+func (s *Store) CreateOrganizationWithToken(ctx context.Context, slugID, name, label string) (Organization, string, error) {
+	return s.createOrganization(ctx, slugID, name, &label)
+}
+
+func (s *Store) createOrganization(ctx context.Context, slugID, name string, label *string) (Organization, string, error) {
 	if !slug.OK(slugID) {
-		return Organization{}, fail.New(400, "organization slug must be a lowercase slug")
+		return Organization{}, "", fail.New(400, "organization slug must be a lowercase slug")
 	}
 	if name == "" || len(name) > 200 {
-		return Organization{}, fail.New(400, "organization name is required")
+		return Organization{}, "", fail.New(400, "organization name is required")
 	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return Organization{}, "", err
+	}
+	defer tx.Rollback(ctx)
 	var org Organization
-	err := s.pool.QueryRow(ctx, `
+	err = tx.QueryRow(ctx, `
 		INSERT INTO organizations (id, slug, name) VALUES ($1, $2, $3)
 		RETURNING id, slug, name, created_at`, uuid.New(), slugID, name,
 	).Scan(&org.ID, &org.Slug, &org.Name, &org.CreatedAt)
 	if err != nil {
-		return Organization{}, mapWrite(err, "organization already exists")
+		return Organization{}, "", mapWrite(err, "organization already exists")
 	}
-	return org, nil
+	if err := appendAuditInOrg(ctx, tx, org.ID, "organization.created", map[string]any{"slug": org.Slug}); err != nil {
+		return Organization{}, "", err
+	}
+	var token string
+	if label != nil {
+		token, err = issueOrgAdminTx(ctx, tx, org.ID, *label)
+		if err != nil {
+			return Organization{}, "", err
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return Organization{}, "", err
+	}
+	return org, token, nil
 }
 
 // GetOrganization loads one tenant by id.
@@ -103,6 +132,22 @@ func (s *Store) IssueOrgAdminToken(ctx context.Context, orgID uuid.UUID, label s
 	if _, err := s.GetOrganization(ctx, orgID); err != nil {
 		return "", err
 	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback(ctx)
+	plain, err := issueOrgAdminTx(ctx, tx, orgID, label)
+	if err != nil {
+		return "", err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return "", err
+	}
+	return plain, nil
+}
+
+func issueOrgAdminTx(ctx context.Context, tx pgx.Tx, orgID uuid.UUID, label string) (string, error) {
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {
 		return "", err
@@ -115,10 +160,14 @@ func (s *Store) IssueOrgAdminToken(ctx context.Context, orgID uuid.UUID, label s
 	if len(label) > 200 {
 		return "", fail.New(400, "token label is too long")
 	}
-	_, err := s.pool.Exec(ctx, `
+	id := uuid.New()
+	_, err := tx.Exec(ctx, `
 		INSERT INTO org_admin_tokens (id, org_id, token_hash, label)
-		VALUES ($1, $2, $3, $4)`, uuid.New(), orgID, sum[:], label)
+		VALUES ($1, $2, $3, $4)`, id, orgID, sum[:], label)
 	if err != nil {
+		return "", err
+	}
+	if err := appendAuditInOrg(ctx, tx, orgID, "admin.issued", map[string]any{"admin_id": id.String()}); err != nil {
 		return "", err
 	}
 	return plain, nil
@@ -128,30 +177,29 @@ func (s *Store) IssueOrgAdminToken(ctx context.Context, orgID uuid.UUID, label s
 // In single-tenant mode the process KEYWARDEN_ADMIN_TOKEN is also accepted
 // and maps to the default organization.
 func (s *Store) AuthenticateAdmin(ctx context.Context, bearer, envToken string) (uuid.UUID, error) {
+	org, _, err := s.AuthenticateAdminIdentity(ctx, bearer, envToken)
+	return org, err
+}
+
+// AuthenticateAdminIdentity identifies the issuing credential by its public row ID.
+func (s *Store) AuthenticateAdminIdentity(ctx context.Context, bearer, envToken string) (uuid.UUID, string, error) {
 	bearer = strings.TrimSpace(bearer)
 	if bearer == "" {
-		return uuid.Nil, fail.New(401, "unauthorized")
+		return uuid.Nil, "", fail.New(401, "unauthorized")
 	}
-	if s.singleTenant && envToken != "" {
-		a := sha256.Sum256([]byte(bearer))
-		b := sha256.Sum256([]byte(envToken))
-		if subtle.ConstantTimeCompare(a[:], b[:]) == 1 {
-			return s.defaultOrgID, nil
-		}
+	if s.singleTenant && AuthenticateBootstrap(bearer, envToken) {
+		return s.defaultOrgID, "process-admin", nil
 	}
 	sum := sha256.Sum256([]byte(bearer))
-	var orgID uuid.UUID
-	var revoked *time.Time
+	var orgID, id uuid.UUID
 	err := s.pool.QueryRow(ctx, `
-		SELECT org_id, revoked_at FROM org_admin_tokens WHERE token_hash = $1`, sum[:],
-	).Scan(&orgID, &revoked)
+		SELECT org_id, id FROM org_admin_tokens
+		WHERE token_hash = $1 AND revoked_at IS NULL`, sum[:],
+	).Scan(&orgID, &id)
 	if err != nil {
-		return uuid.Nil, fail.New(401, "unauthorized")
+		return uuid.Nil, "", mapAuthError(err)
 	}
-	if revoked != nil {
-		return uuid.Nil, fail.New(401, "unauthorized")
-	}
-	return orgID, nil
+	return orgID, "org-admin:" + id.String(), nil
 }
 
 // DefaultOrg returns the single-tenant organization id.

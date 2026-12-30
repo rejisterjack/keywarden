@@ -1,13 +1,16 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { kw, KwError, loadMeta } from "@/lib/api";
-import { secureCookies } from "@/lib/cookies";
+import { isSlug, isUUID, policyInput, taskInput } from "@/lib/forms";
 import { clearSession, passwordMatches, requireSession, startSession } from "@/lib/session";
 
-const issuedCookie = "kw_issued_token";
+function checkedId(path: string, form: FormData, check: (id: string) => boolean) {
+  const id = String(form.get("id") ?? "");
+  if (!check(id)) fail(path, new KwError("Invalid identifier"));
+  return id;
+}
 
 function fail(path: string, err: unknown): never {
   const message = err instanceof KwError ? err.message : "request failed";
@@ -28,52 +31,25 @@ export async function logout() {
   redirect("/login");
 }
 
-export async function createTask(formData: FormData) {
+export async function createTask(form: FormData) {
   await requireSession();
-  const agentId = String(formData.get("agent_id") ?? "").trim();
-  const ttlRaw = String(formData.get("ttl_seconds") ?? "").trim();
-  const toolsRaw = String(formData.get("tool_ids") ?? "").trim();
-  const body: Record<string, unknown> = { agent_id: agentId };
-  if (ttlRaw) {
-    const ttl = Number(ttlRaw);
-    if (!Number.isFinite(ttl) || ttl <= 0) {
-      fail("/tasks", new KwError("ttl_seconds must be a positive number"));
-    }
-    body.ttl_seconds = Math.floor(ttl);
-  }
-  if (toolsRaw) {
-    body.tool_ids = toolsRaw
-      .split(",")
-      .map((part) => part.trim())
-      .filter(Boolean);
-  }
-  let token = "";
+  const input = taskInput(form);
+  if (!input.body) return { error: input.error };
   try {
-    const out = await kw<{ token: string }>("/v1/tasks", {
+    const { token, task } = await kw<{ token: string; task: {id: string} }>("/v1/tasks", {
       method: "POST",
-      body: JSON.stringify(body),
+      body: JSON.stringify(input.body),
     });
-    token = out.token ?? "";
+    revalidatePath("/tasks");
+    return { token, id: task.id };
   } catch (err) {
-    fail("/tasks", err);
+    return { error: err instanceof KwError ? err.message : "Task creation failed. Refresh to check the task list." };
   }
-  revalidatePath("/tasks");
-  if (token) {
-    const jar = await cookies();
-    jar.set(issuedCookie, token, {
-      httpOnly: true,
-      sameSite: "lax",
-      secure: secureCookies(),
-      path: "/",
-      maxAge: 120,
-    });
-  }
-  redirect("/tasks");
 }
 
 export async function revokeTask(formData: FormData) {
   await requireSession();
-  const id = String(formData.get("id") ?? "");
+  const id = checkedId("/tasks", formData, isUUID);
   try {
     await kw(`/v1/tasks/${id}/revoke`, { method: "POST" });
   } catch (err) {
@@ -84,7 +60,7 @@ export async function revokeTask(formData: FormData) {
 
 export async function decide(formData: FormData) {
   await requireSession();
-  const id = String(formData.get("id") ?? "");
+  const id = checkedId("/approvals", formData, isUUID);
   const decision = String(formData.get("decision") ?? "");
   const comment = String(formData.get("comment") ?? "");
   try {
@@ -118,7 +94,7 @@ export async function createAgent(formData: FormData) {
 export async function deleteAgent(formData: FormData) {
   await requireSession();
   await rejectIfLocked("/agents");
-  const id = String(formData.get("id") ?? "");
+  const id = checkedId("/agents", formData, isSlug);
   try {
     await kw(`/v1/agents/${id}`, { method: "DELETE" });
   } catch (err) {
@@ -158,7 +134,7 @@ export async function createTool(formData: FormData) {
 export async function deleteTool(formData: FormData) {
   await requireSession();
   await rejectIfLocked("/tools");
-  const id = String(formData.get("id") ?? "");
+  const id = checkedId("/tools", formData, isSlug);
   try {
     await kw(`/v1/tools/${id}`, { method: "DELETE" });
   } catch (err) {
@@ -167,21 +143,18 @@ export async function deleteTool(formData: FormData) {
   revalidatePath("/tools");
 }
 
-export async function applyPolicy(formData: FormData) {
+export async function applyPolicy(form: FormData) {
   await requireSession();
   await rejectIfLocked("/policy");
-  const raw = String(formData.get("document") ?? "");
+  const input = policyInput(form);
+  if (input.error !== undefined) return input.error;
   try {
-    JSON.parse(raw);
-  } catch {
-    fail("/policy", new KwError("policy must be JSON"));
-  }
-  try {
-    await kw("/v1/policies", { method: "POST", body: raw });
+    await kw("/v1/policies", { method: "POST", body: input.body });
   } catch (err) {
-    fail("/policy", err);
+    return err instanceof KwError ? err.message : "Could not apply policy. Check the active version before retrying.";
   }
   revalidatePath("/policy");
+  return null;
 }
 
 async function rejectIfLocked(path: string) {

@@ -85,11 +85,12 @@ func isWordByte(b byte) bool {
 }
 
 func firstWord(sql string) string {
-	fields := strings.Fields(sql)
-	if len(fields) == 0 {
-		return ""
+	sql = strings.TrimSpace(sql)
+	i := 0
+	for i < len(sql) && isWordByte(sql[i]) {
+		i++
 	}
-	return fields[0]
+	return sql[:i]
 }
 
 // Statements counts SQL statements after comments and literals are masked.
@@ -108,60 +109,75 @@ func statementCount(masked string) int {
 	return n
 }
 
+// Only the unquoted tokens matter. Return no executable text for an
+// unterminated comment or literal so even an approved call fails before dial.
 func maskLiterals(sql string) string {
 	var b strings.Builder
 	b.Grow(len(sql))
-	i := 0
-	for i < len(sql) {
+	for i := 0; i < len(sql); {
 		switch {
 		case strings.HasPrefix(sql[i:], "--"):
-			i = maskUntil(sql, i, &b, func(s string, j int) (int, bool) {
-				if s[j] == '\n' {
-					return j, true
-				}
-				return j + 1, false
-			})
+			b.WriteByte(' ')
+			n := strings.IndexAny(sql[i:], "\r\n")
+			if n < 0 {
+				return b.String()
+			}
+			i += n
 		case strings.HasPrefix(sql[i:], "/*"):
-			b.WriteString("  ")
+			b.WriteByte(' ')
 			i += 2
-			for i < len(sql) {
-				if strings.HasPrefix(sql[i:], "*/") {
-					b.WriteString("  ")
+			depth := 1
+			for depth > 0 && i < len(sql) {
+				switch {
+				case strings.HasPrefix(sql[i:], "/*"):
+					depth++
 					i += 2
-					break
+				case strings.HasPrefix(sql[i:], "*/"):
+					depth--
+					i += 2
+				default:
+					i++
 				}
-				if sql[i] == '\n' {
-					b.WriteByte('\n')
-				} else {
-					b.WriteByte(' ')
+			}
+			if depth != 0 {
+				return ""
+			}
+		case sql[i] == '\'' || sql[i] == '"':
+			quote := sql[i]
+			escape := quote == '\'' && i > 0 && (sql[i-1] == 'E' || sql[i-1] == 'e') && (i == 1 || !isWordByte(sql[i-2]))
+			i++
+			for {
+				if i >= len(sql) {
+					return ""
+				}
+				if escape && sql[i] == '\\' {
+					i += 2
+					continue
+				}
+				if sql[i] == quote {
+					i++
+					if i >= len(sql) || sql[i] != quote {
+						break
+					}
 				}
 				i++
 			}
-		case sql[i] == '\'':
-			i = maskQuoted(sql, i, &b, '\'')
-		case sql[i] == '"':
-			i = maskQuoted(sql, i, &b, '"')
-		case sql[i] == '$':
-			if tag, ok := dollarTag(sql[i:]); ok {
-				closer := "$" + tag + "$"
-				b.WriteString(strings.Repeat(" ", len(closer)))
-				i += len(closer)
-				for i < len(sql) && !strings.HasPrefix(sql[i:], closer) {
-					if sql[i] == '\n' {
-						b.WriteByte('\n')
-					} else {
-						b.WriteByte(' ')
-					}
-					i++
-				}
-				if strings.HasPrefix(sql[i:], closer) {
-					b.WriteString(strings.Repeat(" ", len(closer)))
-					i += len(closer)
-				}
+			b.WriteByte(' ')
+		case sql[i] == '$' && (i == 0 || !isWordByte(sql[i-1])):
+			tag, ok := dollarTag(sql[i:])
+			if !ok {
+				b.WriteByte(sql[i])
+				i++
 				continue
 			}
-			b.WriteByte(sql[i])
-			i++
+			closer := "$" + tag + "$"
+			i += len(closer)
+			n := strings.Index(sql[i:], closer)
+			if n < 0 {
+				return ""
+			}
+			i += n + len(closer)
+			b.WriteByte(' ')
 		default:
 			b.WriteByte(sql[i])
 			i++
@@ -170,61 +186,16 @@ func maskLiterals(sql string) string {
 	return b.String()
 }
 
-func maskUntil(sql string, i int, b *strings.Builder, stop func(string, int) (int, bool)) int {
-	for i < len(sql) {
-		next, done := stop(sql, i)
-		for j := i; j < next && j < len(sql); j++ {
-			if sql[j] == '\n' {
-				b.WriteByte('\n')
-			} else {
-				b.WriteByte(' ')
-			}
-		}
-		i = next
-		if done {
-			return i
-		}
-	}
-	return i
-}
-
-func maskQuoted(sql string, i int, b *strings.Builder, quote byte) int {
-	b.WriteByte(' ')
-	i++
-	for i < len(sql) {
-		if sql[i] == quote {
-			if i+1 < len(sql) && sql[i+1] == quote {
-				b.WriteString("  ")
-				i += 2
-				continue
-			}
-			b.WriteByte(' ')
-			return i + 1
-		}
-		if sql[i] == '\n' {
-			b.WriteByte('\n')
-		} else {
-			b.WriteByte(' ')
-		}
-		i++
-	}
-	return i
-}
-
 func dollarTag(s string) (string, bool) {
-	if len(s) < 2 || s[0] != '$' {
+	if len(s) < 2 || s[0] != '$' || (s[1] >= '0' && s[1] <= '9') {
 		return "", false
 	}
 	j := 1
-	for j < len(s) && isIdent(s[j]) {
+	for j < len(s) && isWordByte(s[j]) {
 		j++
 	}
 	if j < len(s) && s[j] == '$' {
 		return s[1:j], true
 	}
 	return "", false
-}
-
-func isIdent(b byte) bool {
-	return b == '_' || (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9')
 }

@@ -122,3 +122,41 @@ func TestPlainHTTPListSingleTool(t *testing.T) {
 		t.Fatalf("tools = %+v", tools)
 	}
 }
+
+func TestHTTPBoundaryAndFailureResponse(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/error":
+			http.Error(w, r.Header.Get("Authorization"), 500)
+		case "/v1/redirect":
+			http.Redirect(w, r, "/other", http.StatusTemporaryRedirect)
+		case "/v1/query":
+			if r.URL.Query().Get("q") != "a/b" {
+				t.Error("missing query")
+			}
+			w.WriteHeader(200)
+		default:
+			t.Error("unexpected upstream request")
+		}
+	}))
+	defer srv.Close()
+	plain := PlainHTTP{}
+	cfg := httpConfig(srv.URL, "/v1", "GET")
+	sec := []byte(`{"headers":{"Authorization":"Bearer private-fixture","X-Team":"demo"}}`)
+	for _, arg := range []string{
+		`{"method":"GET","path":"/v10/items"}`,
+		`{"method":"GET","path":"/v1/%2e%2e/other"}`,
+		`{"method":"GET","path":"/v1/items","headers":{"x-team":"override"}}`,
+		`{"method":"GET","path":"/v1/items","headers":{"AUTHORIZATION":"override"}}`,
+	} {
+		if _, err := plain.Call(t.Context(), cfg, sec, []byte(arg)); err == nil {
+			t.Error("accepted", arg)
+		}
+	}
+	for path, status := range map[string]string{"/v1/error": "500", "/v1/redirect": "307", "/v1/query?q=a%2Fb": "200"} {
+		out, err := plain.Call(t.Context(), cfg, sec, []byte(`{"method":"GET","path":"`+path+`"}`))
+		if err != nil || strings.Contains(out, "private-fixture") || !strings.Contains(out, `"status":`+status) {
+			t.Errorf("output: %q %v", out, err)
+		}
+	}
+}

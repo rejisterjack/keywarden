@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"time"
 
 	"github.com/rejisterjack/keywarden/internal/fail"
 	"github.com/rejisterjack/keywarden/internal/mcp"
@@ -82,29 +81,42 @@ func (p PlainHTTP) Call(ctx context.Context, config, secretRaw, args []byte) (st
 		req.Header.Set(k, v)
 	}
 	for k, v := range body.Headers {
-		if strings.EqualFold(k, "Host") || strings.EqualFold(k, "Content-Length") {
-			return "", fail.New(400, "request headers cannot override host or length")
+		if !allowedHeader(k) || req.Header.Values(k) != nil {
+			return "", fail.New(400, "request headers cannot override sealed or reserved headers")
 		}
 		req.Header.Set(k, v)
 	}
 	if req.Header.Get("User-Agent") == "" {
 		req.Header.Set("User-Agent", "keywarden")
 	}
-	client := p.HTTP
-	if client == nil {
-		client = &http.Client{Timeout: 30 * time.Second}
+	return sendHTTP(p.HTTP, req)
+}
+
+func allowedHeader(k string) bool {
+	switch http.CanonicalHeaderKey(k) {
+	case "Host", "Content-Length", "Connection", "Transfer-Encoding", "Upgrade", "Proxy-Authorization", "Authorization", "Trailer", "Te", "X-Http-Method-Override", "X-Method-Override", "X-Http-Method":
+		return false
 	}
-	res, err := client.Do(req)
+	return true
+}
+
+func sendHTTP(client *http.Client, req *http.Request) (string, error) {
+	res, err := mcp.HTTPClient(client).Do(req)
 	if err != nil {
 		return "", fmt.Errorf("upstream unavailable")
 	}
 	defer res.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(res.Body, httpMaxBody+1))
-	if err != nil {
-		return "", fmt.Errorf("upstream unavailable")
-	}
-	if len(raw) > httpMaxBody {
-		return "", fail.New(400, "response body is too large")
+	// Preserve status for the audit trail. Error bodies may echo request
+	// credentials, so only return a generic status description.
+	raw := []byte(http.StatusText(res.StatusCode))
+	if res.StatusCode >= 200 && res.StatusCode < 300 {
+		raw, err = io.ReadAll(io.LimitReader(res.Body, httpMaxBody+1))
+		if err != nil {
+			return "", fmt.Errorf("upstream unavailable")
+		}
+		if len(raw) > httpMaxBody {
+			return "", fail.New(400, "response body is too large")
+		}
 	}
 	out := map[string]any{
 		"status": res.StatusCode,
@@ -130,35 +142,28 @@ func joinPath(baseURL, prefix, callPath string) (string, error) {
 	if !strings.HasPrefix(callPath, "/") {
 		callPath = "/" + callPath
 	}
-	if strings.Contains(callPath, "..") || strings.ContainsAny(callPath, "?#") {
-		// Query strings travel in the path the agent chose; split them off
-		// before the prefix check and reattach after.
-		u, err := url.Parse(callPath)
-		if err != nil {
-			return "", fail.New(400, "path is invalid")
-		}
-		if strings.Contains(u.Path, "..") {
-			return "", fail.New(400, "path must not traverse")
-		}
-		callPath = u.Path
-		if u.RawQuery != "" {
-			callPath += "?" + u.RawQuery
-		}
+	if strings.Contains(callPath, "#") {
+		return "", fail.New(400, "path is invalid")
 	}
-	pathOnly, query, _ := strings.Cut(callPath, "?")
-	if prefix != "" && !strings.HasPrefix(pathOnly, prefix) {
+	u, err := url.ParseRequestURI(callPath)
+	if err != nil || u.Host != "" {
+		return "", fail.New(400, "path is invalid")
+	}
+	// Check the decoded path, but send the original escaped path and query.
+	// Reject nested escapes, dot components and ambiguous separators.
+	if strings.ContainsAny(u.Path, "%\\?#\x00\r\n") || strings.Contains(u.Path, "..") || strings.Contains(u.Path, "//") || strings.Contains(u.Path, "/./") || strings.HasSuffix(u.Path, "/.") {
+		return "", fail.New(400, "path must not traverse")
+	}
+	base := strings.TrimSuffix(prefix, "/")
+	if prefix != "" && u.Path != base && !strings.HasPrefix(u.Path, base+"/") {
 		return "", fail.New(400, "path is outside the configured prefix")
 	}
-	trimmed := strings.TrimSuffix(baseURL, "/") + pathOnly
-	if query != "" {
-		trimmed += "?" + query
-	}
-	return trimmed, nil
+	return strings.TrimSuffix(baseURL, "/") + callPath, nil
 }
 
 func strictUnmarshal(raw []byte, dst any) error {
-	if len(bytes.TrimSpace(raw)) == 0 {
-		return nil
+	if !json.Valid(raw) || bytes.TrimSpace(raw)[0] != '{' {
+		return fail.New(400, "arguments must match the request schema")
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()

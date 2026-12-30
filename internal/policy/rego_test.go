@@ -136,3 +136,46 @@ func jsonString(t *testing.T, s string) string {
 	}
 	return string(b)
 }
+
+func TestRegoVisibilityUndefinedIsHidden(t *testing.T) {
+	for _, test := range []struct {
+		rule    string
+		visible bool
+	}{
+		{"", true},
+		{`visible if input.name == "lookup"`, false},
+		{`visible := "yes"`, false},
+		{`visible := true`, true},
+	} {
+		doc := Document{Version: 1, Engine: "rego", Rego: "package keywarden\ndecision := {\"effect\":\"allow\"}\n" + test.rule}
+		if err := doc.validate(); err != nil {
+			t.Fatal(err)
+		}
+		if got := doc.Visible("support", "orders", "query"); got != test.visible {
+			t.Errorf("rule %q visible=%v", test.rule, got)
+		}
+	}
+}
+
+func TestRegoMalformedFieldsDeny(t *testing.T) {
+	for _, decision := range []string{
+		`{"effect":"require_approval","timeout_seconds":0}`,
+		`{"effect":"require_approval","timeout_seconds":600.5}`,
+		`{"effect":"require_approval","timeout_seconds":"60"}`,
+		`{"effect":"allow","timeout_seconds":60}`,
+		`{"effect":"allow","rule_id":true}`,
+		`{"effect":"allow","unknown":true}`,
+	} {
+		doc := Document{Version: 1, Engine: "rego", Rego: "package keywarden\ndecision := " + decision}
+		if err := doc.validate(); err != nil {
+			t.Fatal(err)
+		}
+		if doc.Evaluate(Input{}).Effect != Deny {
+			t.Errorf("accepted %s", decision)
+		}
+	}
+	doc := Document{Version: 1, Engine: "rego", Rego: "package keywarden\ndecision := opa.runtime()"}
+	if err := doc.validate(); err == nil {
+		t.Fatal("accepted runtime inspection")
+	}
+}

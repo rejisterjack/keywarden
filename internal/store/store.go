@@ -97,14 +97,22 @@ func (s *Store) CreateAgent(ctx context.Context, id, name string) (Agent, error)
 	if name == "" || len(name) > 200 {
 		return Agent{}, fail.New(400, "agent name is required")
 	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return Agent{}, err
+	}
+	defer tx.Rollback(ctx)
 	var a Agent
-	err = s.pool.QueryRow(ctx, `
+	err = tx.QueryRow(ctx, `
 		INSERT INTO agents (org_id, id, name) VALUES ($1, $2, $3)
 		RETURNING id, name, created_at`, orgID, id, name).Scan(&a.ID, &a.Name, &a.CreatedAt)
 	if err != nil {
 		return Agent{}, mapWrite(err, "agent already exists")
 	}
-	if err := s.AppendAudit(ctx, "agent.created", map[string]any{"agent_id": a.ID, "name": a.Name}); err != nil {
+	if err := s.appendAuditTx(ctx, tx, "agent.created", map[string]any{"agent_id": a.ID, "name": a.Name}); err != nil {
+		return Agent{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
 		return Agent{}, err
 	}
 	return a, nil
@@ -152,14 +160,22 @@ func (s *Store) DeleteAgent(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	tag, err := s.pool.Exec(ctx, `DELETE FROM agents WHERE org_id = $1 AND id = $2`, orgID, id)
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	tag, err := tx.Exec(ctx, `DELETE FROM agents WHERE org_id = $1 AND id = $2`, orgID, id)
 	if err != nil {
 		return mapWrite(err, "agent is still referenced")
 	}
 	if tag.RowsAffected() == 0 {
 		return fail.New(404, "agent not found")
 	}
-	return s.AppendAudit(ctx, "agent.deleted", map[string]any{"agent_id": id})
+	if err := s.appendAuditTx(ctx, tx, "agent.deleted", map[string]any{"agent_id": id}); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 // CreateToolInput is a new upstream.
@@ -197,9 +213,14 @@ func (s *Store) CreateTool(ctx context.Context, in CreateToolInput) (ToolPublic,
 	if err != nil {
 		return ToolPublic{}, err
 	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return ToolPublic{}, err
+	}
+	defer tx.Rollback(ctx)
 	var pub ToolPublic
 	var cfg []byte
-	err = s.pool.QueryRow(ctx, `
+	err = tx.QueryRow(ctx, `
 		INSERT INTO tools (org_id, id, name, kind, config, secret_ciphertext, secret_nonce, seeded)
 		VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8)
 		RETURNING id, name, kind, config, seeded, created_at`,
@@ -209,12 +230,15 @@ func (s *Store) CreateTool(ctx context.Context, in CreateToolInput) (ToolPublic,
 		return ToolPublic{}, mapWrite(err, "tool already exists")
 	}
 	pub.Config = cfg
-	if err := s.AppendAudit(ctx, "tool.created", map[string]any{
+	if err := s.appendAuditTx(ctx, tx, "tool.created", map[string]any{
 		"tool_id": pub.ID,
 		"name":    pub.Name,
 		"kind":    pub.Kind,
 		"seeded":  pub.Seeded,
 	}); err != nil {
+		return ToolPublic{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
 		return ToolPublic{}, err
 	}
 	return pub, nil
@@ -267,9 +291,14 @@ func (s *Store) DeleteTool(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
 	if s.demo {
 		var seeded bool
-		err := s.pool.QueryRow(ctx, `SELECT seeded FROM tools WHERE org_id = $1 AND id = $2`, orgID, id).Scan(&seeded)
+		err := tx.QueryRow(ctx, `SELECT seeded FROM tools WHERE org_id = $1 AND id = $2`, orgID, id).Scan(&seeded)
 		if err != nil {
 			return mapRead(err, "tool not found")
 		}
@@ -277,14 +306,17 @@ func (s *Store) DeleteTool(ctx context.Context, id string) error {
 			return fail.New(403, "seeded demo tools cannot be deleted")
 		}
 	}
-	tag, err := s.pool.Exec(ctx, `DELETE FROM tools WHERE org_id = $1 AND id = $2`, orgID, id)
+	tag, err := tx.Exec(ctx, `DELETE FROM tools WHERE org_id = $1 AND id = $2`, orgID, id)
 	if err != nil {
 		return mapWrite(err, "tool is still referenced")
 	}
 	if tag.RowsAffected() == 0 {
 		return fail.New(404, "tool not found")
 	}
-	return s.AppendAudit(ctx, "tool.deleted", map[string]any{"tool_id": id})
+	if err := s.appendAuditTx(ctx, tx, "tool.deleted", map[string]any{"tool_id": id}); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 // OpenSecret decrypts a tool secret. Demo mode refuses anything outside the fake set.
@@ -299,11 +331,9 @@ func (s *Store) OpenSecret(tool Tool) ([]byte, error) {
 	return plain, nil
 }
 
-// AssertDemoSecrets fails startup when any stored secret is outside the fake set.
-func (s *Store) AssertDemoSecrets(ctx context.Context) error {
-	if !s.demo {
-		return nil
-	}
+// CheckStoredSecrets detects a mismatched restore key before admitting writes.
+// Demo deployments must also verify every registration against the fixture set.
+func (s *Store) CheckStoredSecrets(ctx context.Context) error {
 	rows, err := s.pool.Query(ctx, `
 		SELECT id, name, kind, config, secret_ciphertext, secret_nonce, seeded, created_at
 		FROM tools`)
@@ -318,8 +348,12 @@ func (s *Store) AssertDemoSecrets(ctx context.Context) error {
 			return err
 		}
 		tool.Config = cfg
-		if _, err := s.OpenSecret(tool); err != nil {
-			return fmt.Errorf("tool %s is not in the demo set", tool.ID)
+		if s.demo {
+			if _, err := s.OpenSecret(tool); err != nil {
+				return fmt.Errorf("tool %s is not in the demo set", tool.ID)
+			}
+		} else if _, err := s.vault.Open(tool.ID, tool.Ciphertext, tool.Nonce); err != nil {
+			return fmt.Errorf("cannot open stored credentials, check KEYWARDEN_VAULT_KEY and database backup")
 		}
 	}
 	return rows.Err()
@@ -331,7 +365,7 @@ func (s *Store) ApplyPolicy(ctx context.Context, raw []byte) (Policy, error) {
 	if err != nil {
 		return Policy{}, err
 	}
-	doc, canon, err := policy.Parse(raw)
+	_, canon, err := policy.Parse(raw)
 	if err != nil {
 		return Policy{}, fail.New(400, err.Error())
 	}
@@ -340,6 +374,10 @@ func (s *Store) ApplyPolicy(ctx context.Context, raw []byte) (Policy, error) {
 		return Policy{}, err
 	}
 	defer tx.Rollback(ctx)
+	// Serialize version allocation, including concurrent first policies.
+	if _, err := tx.Exec(ctx, `SELECT id FROM organizations WHERE id = $1 FOR NO KEY UPDATE`, orgID); err != nil {
+		return Policy{}, err
+	}
 	if _, err := tx.Exec(ctx, `UPDATE policies SET active = false WHERE org_id = $1 AND active`, orgID); err != nil {
 		return Policy{}, err
 	}
@@ -373,7 +411,6 @@ func (s *Store) ApplyPolicy(ctx context.Context, raw []byte) (Policy, error) {
 	if err := tx.Commit(ctx); err != nil {
 		return Policy{}, err
 	}
-	_ = doc
 	return p, nil
 }
 
@@ -397,18 +434,24 @@ func (s *Store) ActivePolicy(ctx context.Context) (Policy, error) {
 
 // ActiveDocument parses the active policy, or an empty deny-all document.
 func (s *Store) ActiveDocument(ctx context.Context) (policy.Document, error) {
+	doc, _, err := s.ActiveDocumentID(ctx)
+	return doc, err
+}
+
+// ActiveDocumentID binds a decision to the version read in the same query.
+func (s *Store) ActiveDocumentID(ctx context.Context) (policy.Document, uuid.UUID, error) {
 	p, err := s.ActivePolicy(ctx)
 	if fail.IsStatus(err, 404) {
-		return policy.Document{Version: 1}, nil
+		return policy.Document{Version: 1}, uuid.Nil, nil
 	}
 	if err != nil {
-		return policy.Document{}, err
+		return policy.Document{}, uuid.Nil, err
 	}
 	doc, _, err := policy.Parse(p.Document)
 	if err != nil {
-		return policy.Document{}, fmt.Errorf("stored policy is invalid: %w", err)
+		return policy.Document{}, uuid.Nil, fmt.Errorf("stored policy is invalid: %w", err)
 	}
-	return doc, nil
+	return doc, p.ID, nil
 }
 
 // ListPolicies returns versions, newest first.
@@ -476,13 +519,18 @@ func (s *Store) IssueTask(ctx context.Context, agentID string, toolIDs []string,
 	if err != nil {
 		return Task{}, "", err
 	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return Task{}, "", err
+	}
+	defer tx.Rollback(ctx)
 	var task Task
 	var tools []byte
-	err = s.pool.QueryRow(ctx, `
+	err = tx.QueryRow(ctx, `
 		INSERT INTO tasks (id, org_id, agent_id, token_hash, tool_ids, expires_at)
-		VALUES ($1, $2, $3, $4, $5::jsonb, $6)
+		VALUES ($1, $2, $3, $4, $5::jsonb, clock_timestamp() + $6 * interval '1 microsecond')
 		RETURNING id, agent_id, tool_ids, expires_at, revoked_at, created_at, org_id`,
-		uuid.New(), orgID, agentID, hash, encoded, time.Now().UTC().Add(ttl),
+		uuid.New(), orgID, agentID, hash, encoded, ttl.Microseconds(),
 	).Scan(&task.ID, &task.AgentID, &tools, &task.ExpiresAt, &task.RevokedAt, &task.CreatedAt, &task.OrgID)
 	if err != nil {
 		return Task{}, "", err
@@ -494,13 +542,16 @@ func (s *Store) IssueTask(ctx context.Context, agentID string, toolIDs []string,
 	for _, id := range task.ToolIDs {
 		ids = append(ids, id)
 	}
-	if err := s.AppendAudit(ctx, "task.issued", map[string]any{
+	if err := s.appendAuditTx(ctx, tx, "task.issued", map[string]any{
 		"task_id":      task.ID.String(),
 		"agent_id":     task.AgentID,
 		"tool_ids":     ids,
 		"unrestricted": task.Unrestricted,
 		"expires_at":   task.ExpiresAt.UTC().Format(time.RFC3339Nano),
 	}); err != nil {
+		return Task{}, "", err
+	}
+	if err := tx.Commit(ctx); err != nil {
 		return Task{}, "", err
 	}
 	return task, raw, nil
@@ -536,15 +587,19 @@ func (s *Store) RevokeTask(ctx context.Context, id uuid.UUID) error {
 	if err != nil {
 		return err
 	}
-	tag, err := s.pool.Exec(ctx, `
-		UPDATE tasks SET revoked_at = now()
-		WHERE org_id = $1 AND id = $2 AND revoked_at IS NULL`, orgID, id)
+	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
-	if tag.RowsAffected() == 0 {
+	defer tx.Rollback(ctx)
+	var agentID string
+	err = tx.QueryRow(ctx, `
+		UPDATE tasks SET revoked_at = now()
+		WHERE org_id = $1 AND id = $2 AND revoked_at IS NULL
+		RETURNING agent_id`, orgID, id).Scan(&agentID)
+	if errors.Is(err, pgx.ErrNoRows) {
 		var exists bool
-		if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM tasks WHERE org_id = $1 AND id = $2)`, orgID, id).Scan(&exists); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM tasks WHERE org_id = $1 AND id = $2)`, orgID, id).Scan(&exists); err != nil {
 			return err
 		}
 		if !exists {
@@ -552,7 +607,13 @@ func (s *Store) RevokeTask(ctx context.Context, id uuid.UUID) error {
 		}
 		return nil
 	}
-	return s.AppendAudit(ctx, "task.revoked", map[string]any{"task_id": id.String()})
+	if err != nil {
+		return err
+	}
+	if err := s.appendAuditTx(ctx, tx, "task.revoked", map[string]any{"task_id": id.String(), "agent_id": agentID}); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 // Authenticate resolves a task token. The token itself is not stored.
@@ -565,18 +626,22 @@ func (s *Store) Authenticate(ctx context.Context, raw string) (Task, error) {
 	var tools []byte
 	err = s.pool.QueryRow(ctx, `
 		SELECT id, agent_id, tool_ids, expires_at, revoked_at, created_at, org_id
-		FROM tasks WHERE token_hash = $1`, hash).Scan(
+		FROM tasks WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > clock_timestamp()`, hash).Scan(
 		&task.ID, &task.AgentID, &tools, &task.ExpiresAt, &task.RevokedAt, &task.CreatedAt, &task.OrgID)
 	if err != nil {
-		return Task{}, fail.New(401, "unauthorized")
+		return Task{}, mapAuthError(err)
 	}
 	if err := decodeTools(tools, &task); err != nil {
 		return Task{}, err
 	}
-	if task.RevokedAt != nil || !time.Now().Before(task.ExpiresAt) {
-		return Task{}, fail.New(401, "unauthorized")
-	}
 	return task, nil
+}
+
+func mapAuthError(err error) error {
+	if errors.Is(err, pgx.ErrNoRows) {
+		return fail.New(401, "unauthorized")
+	}
+	return err
 }
 
 // Allows reports whether the task may address toolID.

@@ -18,6 +18,10 @@ func TestDemoRejectsForeignUpstream(t *testing.T) {
 		t.Fatal(err)
 	}
 	err = Validate("postgres", []byte(`{}`), []byte(`{"dsn":"postgres://orders_owner:other@postgres:5432/orders?sslmode=disable","kw_demo":"fake"}`), true, fixture, orders)
+	if err == nil {
+		t.Fatal("demo accepted alternate credentials")
+	}
+	err = Validate("postgres", []byte(`{}`), []byte(`{"dsn":"`+orders+`","kw_demo":"fake"}`), true, fixture, orders)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,5 +73,30 @@ func TestValidateHTTPAndAWS(t *testing.T) {
 	err = Validate("gcp_http", []byte(`{"base_url":"https://www.googleapis.com","allowed_methods":["GET"]}`), []byte(`{"headers":{}}`), false, "", "")
 	if err == nil {
 		t.Fatal("expected gcp_http without access_token to fail")
+	}
+}
+
+func TestSecretAndConfigBoundaries(t *testing.T) {
+	for _, tc := range []struct{ kind, cfg, sec string }{
+		{"http", `{"base_url":"http://api.example.com","allowed_methods":["GET"]}`, `{}`},
+		{"http", `{"base_url":"https://api.example.com?token=fake","allowed_methods":["GET"]}`, `{}`},
+		{"http", `{"base_url":"https://api.example.com","allowed_methods":["GET"]}`, `{"headers":{"x-test":"a","X-test":"b"}}`},
+		{"postgres", `{}`, `{"dsn":"http://user:fake@db/example"}`},
+		{"mcp_stdio", `{"command":"fixture"}`, `{"env":{"path":"fake"}}`},
+		{"mcp_http", `{"url":"https://example.com/mcp"}`, `{"headers":{"Mcp-Session-Id":"fake"}}`},
+		{"mcp_http", `{"url":"https://example.com/mcp"}`, `{"access_token":"fake"}`},
+		{"mcp_http", `{"url":"https://example.com/mcp"}`, `null`},
+		{"mcp_http", `{"url":"https://example.com/mcp"} {}`, `{}`},
+		{"mcp_http", `{"url":"https://example.com/mcp"}`, `{} {}`},
+	} {
+		if err := Validate(tc.kind, []byte(tc.cfg), []byte(tc.sec), false, "", ""); err == nil {
+			t.Errorf("accepted %+v", tc)
+		}
+	}
+	if err := Validate("mcp_http", []byte(`{"url":"http://localhost:8080/other"}`), []byte(`{"kw_demo":"fake"}`), true, "http://localhost:8080/mcp", ""); err == nil {
+		t.Fatal("demo accepted a different endpoint on the fixture host")
+	}
+	if err := Validate("mcp_stdio", []byte(`{"command":"fixture"}`), []byte(`{"kw_demo":"fake"}`), true, "", ""); err == nil {
+		t.Fatal("demo accepted stdio")
 	}
 }

@@ -1,5 +1,5 @@
+import { PolicyEditor } from "@/components/policy-editor";
 import { ProxyDown } from "@/components/proxy-down";
-import { applyPolicy } from "@/lib/actions";
 import { loadList, loadMeta, pretty, when, type Policy } from "@/lib/api";
 
 const starter = `{
@@ -27,13 +27,13 @@ export default async function PolicyPage({
   if (loaded.error || !loaded.data) {
     return <ProxyDown message={loaded.error ?? "request failed"} />;
   }
-  const history = loaded.data;
-  const active = history.policies.find((item) => item.active) ?? null;
+  const policies = loaded.data.policies ?? [];
+  const active = policies.find((item) => item.active) ?? null;
   return (
     <>
       <h1>Policy</h1>
-      <p className="lede">The first matching rule wins. If nothing matches, the call is denied.</p>
-      {error ? <p className="error">{error}</p> : null}
+      <p className="lede">Review the rules or Rego module governing the next tool call.</p>
+      {error ? <p className="error" role="alert">{error}</p> : null}
       {active ? (
         <p className="meta">
           Active version {active.version}. Saving creates the next version.
@@ -44,21 +44,16 @@ export default async function PolicyPage({
       {meta.demo_lock ? (
         <pre>{pretty(active?.document ?? {})}</pre>
       ) : (
-        <form action={applyPolicy}>
-          <label htmlFor="document">Policy document</label>
-          <textarea id="document" name="document" className="mono" rows={18} defaultValue={active ? pretty(active.document) : starter} />
-          <div className="row">
-            <button type="submit">Apply policy</button>
-          </div>
-        </form>
+        <PolicyEditor key={active?.id ?? "new"} document={active ? pretty(active.document) : starter}
+          rego={(active?.document as { rego?: string })?.rego} />
       )}
 
       <h2>Version history</h2>
       <p className="lede">
         Every applied document is kept. Only one version is active and evaluated.
       </p>
-      {history.policies.length === 0 ? <p className="empty">No versions yet.</p> : null}
-      {history.policies.map((item) => (
+      {policies.length === 0 ? <p className="empty">No versions yet.</p> : null}
+      {policies.map((item) => (
         <details className="card" key={item.id} open={item.active}>
           <summary>
             <span className="meta">

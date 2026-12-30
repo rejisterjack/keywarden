@@ -16,7 +16,7 @@ func BenchmarkEvaluateRules(b *testing.B) {
 func BenchmarkEvaluateRego(b *testing.B) {
 	doc := Document{Version: 1, Engine: "rego", Rego: demoRego}
 	in := Input{AgentID: "support", ToolID: "orders", Name: "query", SQLClass: "read"}
-	if err := compileRego(doc.Rego); err != nil {
+	if err := doc.validate(); err != nil {
 		b.Fatal(err)
 	}
 	b.ReportAllocs()

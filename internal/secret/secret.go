@@ -3,7 +3,7 @@ package secret
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
+	"net/http"
 	"net/url"
 	"regexp"
 	"strings"
@@ -49,9 +49,10 @@ type PlainHTTPConfig struct {
 }
 
 var (
-	envKey  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
-	command = regexp.MustCompile(`^[A-Za-z0-9_./-]+$`)
-	maxRows = 500
+	headerName = regexp.MustCompile("^[a-zA-Z0-9!#$%&'*+.^_`|~-]+$")
+	envKey     = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+	command    = regexp.MustCompile(`^[A-Za-z0-9_./-]+$`)
+	maxRows    = 500
 )
 
 // Parse decodes a secret document.
@@ -62,7 +63,7 @@ func Parse(raw []byte) (Secret, error) {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
 	var sec Secret
-	if err := dec.Decode(&sec); err != nil {
+	if !singleObject(raw) || dec.Decode(&sec) != nil {
 		return Secret{}, fail.New(400, "secret must be a JSON object")
 	}
 	return sec, nil
@@ -83,6 +84,25 @@ func Validate(kind string, config, secretRaw []byte, demo bool, fixtureURL, orde
 	}
 	if demo && sec.KWDemo != "fake" {
 		return fail.New(400, "demo mode only accepts secrets marked kw_demo=fake")
+	}
+	hasAWS := sec.AccessKeyID != "" || sec.SecretAccessKey != "" || sec.SessionToken != "" || sec.RoleArn != "" || sec.ExternalID != ""
+	if (kind != "aws_http" && hasAWS) || (kind != "postgres" && sec.DSN != "") ||
+		(kind != "mcp_stdio" && len(sec.Env) > 0) ||
+		(kind != "gcp_http" && kind != "azure_http" && sec.AccessToken != "") ||
+		((kind == "mcp_stdio" || kind == "postgres" || kind == "aws_http") && len(sec.Headers) > 0) {
+		return fail.New(400, "secret contains credentials for another tool kind")
+	}
+	seen := map[string]bool{}
+	for k, v := range sec.Headers {
+		name := http.CanonicalHeaderKey(k)
+		if !headerName.MatchString(k) || seen[name] || strings.ContainsAny(v, "\r\n\x00") {
+			return fail.New(400, "invalid or duplicate sealed header")
+		}
+		switch name {
+		case "Host", "Content-Length", "Transfer-Encoding", "Connection", "Upgrade", "Proxy-Authorization", "Mcp-Session-Id", "Mcp-Protocol-Version":
+			return fail.New(400, "reserved sealed header")
+		}
+		seen[name] = true
 	}
 	switch kind {
 	case "mcp_http":
@@ -125,17 +145,17 @@ func validateHTTP(config []byte, sec Secret, demo bool, fixtureURL string) error
 		return err
 	}
 	u, err := url.Parse(cfg.URL)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
 		return fail.New(400, "mcp_http config url must be http or https")
 	}
-	if u.User != nil {
-		return fail.New(400, "mcp_http url must not contain credentials")
+	if u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return fail.New(400, "mcp_http url must not contain credentials, a query or a fragment")
 	}
 	if demo {
 		if err := demoHeaders(sec.Headers); err != nil {
 			return err
 		}
-		if !sameEndpoint(cfg.URL, fixtureURL) {
+		if cfg.URL != fixtureURL {
 			return fail.New(400, "demo mode only accepts the seeded MCP fixture")
 		}
 	}
@@ -156,14 +176,15 @@ func validatePostgres(config []byte, sec Secret, demo bool, ordersDSN string) er
 	if strings.TrimSpace(sec.DSN) == "" {
 		return fail.New(400, "postgres secret requires dsn")
 	}
-	if _, err := dsnParts(sec.DSN); err != nil {
+	u, err := url.Parse(sec.DSN)
+	if err != nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") || u.Hostname() == "" || u.User == nil || u.User.Username() == "" || strings.TrimPrefix(u.Path, "/") == "" {
 		return fail.New(400, "postgres dsn is invalid")
 	}
 	if demo {
 		if ordersDSN == "" {
 			return fail.New(400, "demo mode has no orders database configured")
 		}
-		if !sameDatabase(sec.DSN, ordersDSN) {
+		if sec.DSN != ordersDSN {
 			return fail.New(400, "demo mode only accepts the seeded orders database")
 		}
 	}
@@ -185,11 +206,14 @@ func validateStdio(config []byte, sec Secret) error {
 		return fail.New(400, "stdio tool has too many arguments")
 	}
 	for _, arg := range cfg.Args {
-		if len(arg) == 0 || len(arg) > 256 {
+		if len(arg) == 0 || len(arg) > 256 || strings.ContainsRune(arg, 0) {
 			return fail.New(400, "stdio arguments must be 1 to 256 characters")
 		}
 	}
-	for k := range sec.Env {
+	for k, v := range sec.Env {
+		if strings.ContainsRune(v, 0) {
+			return fail.New(400, "stdio env value is invalid")
+		}
 		if !envKey.MatchString(k) || strings.EqualFold(k, "PATH") {
 			return fail.New(400, "stdio env keys must be identifiers and cannot replace PATH")
 		}
@@ -212,58 +236,14 @@ func decodeConfig(raw []byte, dst any) error {
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(dst); err != nil {
+	if !singleObject(raw) || dec.Decode(dst) != nil {
 		return fail.New(400, "config must be a JSON object")
 	}
 	return nil
 }
 
-// strictDecoder decodes one JSON object and rejects unknown fields.
-func strictDecoder(raw []byte) *json.Decoder {
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
-	return dec
-}
-
-func sameEndpoint(a, b string) bool {
-	ua, err1 := url.Parse(a)
-	ub, err2 := url.Parse(b)
-	if err1 != nil || err2 != nil {
-		return false
-	}
-	return strings.EqualFold(ua.Hostname(), ub.Hostname()) && ua.Port() == ub.Port()
-}
-
-func sameDatabase(a, b string) bool {
-	pa, err1 := dsnParts(a)
-	pb, err2 := dsnParts(b)
-	if err1 != nil || err2 != nil {
-		return false
-	}
-	return pa == pb
-}
-
-type parts struct {
-	user string
-	host string
-	port string
-	db   string
-}
-
-func dsnParts(dsn string) (parts, error) {
-	u, err := url.Parse(dsn)
-	if err != nil || u.Host == "" || u.User == nil || u.User.Username() == "" {
-		return parts{}, fmt.Errorf("dsn")
-	}
-	port := u.Port()
-	if port == "" {
-		port = "5432"
-	}
-	db := strings.TrimPrefix(u.Path, "/")
-	if db == "" {
-		return parts{}, fmt.Errorf("database")
-	}
-	return parts{user: u.User.Username(), host: strings.ToLower(u.Hostname()), port: port, db: db}, nil
+func singleObject(raw []byte) bool {
+	return json.Valid(raw) && bytes.TrimSpace(raw)[0] == '{'
 }
 
 // MaxRows returns the configured cap, or 200.

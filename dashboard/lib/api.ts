@@ -1,3 +1,5 @@
+import { requireSession } from "@/lib/session";
+
 export type Meta = {
   name?: string;
   version?: string;
@@ -8,6 +10,8 @@ export type Meta = {
 };
 
 export async function loadList<T>(path: string): Promise<{ data: T | null; error: string | null }> {
+  // Pages can render independently of the layout. Authorize before fetching.
+  await requireSession();
   try {
     return { data: await kw<T>(path), error: null };
   } catch (err) {
@@ -46,6 +50,7 @@ export type Approval = {
   status: string;
   comment: string;
   decided_by: string;
+  decided_at?: string;
   expires_at: string;
   agent_id: string;
   tool_id: string;
@@ -67,6 +72,7 @@ export type Verify = {
   ok: boolean;
   events: number;
   head?: string;
+  org_id?: string;
   broken_seq?: number;
   reason?: string;
 };
@@ -85,6 +91,8 @@ export async function kw<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(baseURL() + path, {
     ...init,
     cache: "no-store",
+    redirect: "error",
+    signal: AbortSignal.timeout(15000),
     headers: {
       Authorization: `Bearer ${token}`,
       ...(init?.body ? { "Content-Type": "application/json" } : {}),
@@ -93,12 +101,12 @@ export async function kw<T>(path: string, init?: RequestInit): Promise<T> {
   });
   const text = await res.text();
   if (!res.ok) {
-    let message = text;
+    let message = "Proxy returned HTTP " + res.status;
     try {
       const parsed = JSON.parse(text) as { error?: string };
       if (parsed.error) message = parsed.error;
     } catch {
-      /* keep the raw body */
+      /* Never render intermediary error pages. */
     }
     throw new KwError(message || res.statusText);
   }
@@ -110,7 +118,7 @@ export async function loadMeta(): Promise<Meta> {
   const base = process.env.KEYWARDEN_API_URL?.replace(/\/$/, "");
   if (!base) return { demo: false, demo_lock: false };
   try {
-    const res = await fetch(base + "/v1/meta", { cache: "no-store" });
+    const res = await fetch(base + "/v1/meta", { cache: "no-store", signal: AbortSignal.timeout(4000), redirect: "error" });
     if (!res.ok) return { demo: false, demo_lock: false };
     const body = (await res.json()) as Meta;
     return {
@@ -129,7 +137,7 @@ export async function loadMeta(): Promise<Meta> {
 export function when(value: string) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
-  return date.toISOString().replace("T", " ").slice(0, 16) + " UTC";
+  return date.toISOString().replace("T", " ").slice(0, 19) + " UTC";
 }
 
 export function pretty(value: unknown) {

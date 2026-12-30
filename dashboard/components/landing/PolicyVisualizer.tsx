@@ -47,45 +47,61 @@ import rego.v1
 
 # Evaluated in-process via embedded Open Policy Agent engine
 decision := {"effect": "allow", "rule_id": "orders-read"} if {
+    input.agent_id == "support"
     input.tool_id == "orders"
     input.name == "query"
     input.sql_class == "read"
 }
 
 decision := {"effect": "require_approval", "rule_id": "orders-mutate", "timeout_seconds": 120} if {
+    input.agent_id == "support"
     input.tool_id == "orders"
     input.name == "query"
     input.sql_class == "mutating"
 }
 
 decision := {"effect": "deny", "rule_id": "orders-destroy"} if {
+    input.agent_id == "support"
     input.tool_id == "orders"
     input.name == "query"
     input.sql_class == "destructive"
 }
 
+decision := {"effect": "require_approval", "rule_id": "catalog-refund"} if {
+    input.agent_id == "support"
+    input.tool_id == "catalog"
+    input.name == "refund_order"
+}
+
 visible if {
+    input.agent_id == "support"
+    input.tool_id == "catalog"
+    input.name == "refund_order"
+}
+
+visible if {
+    input.agent_id == "support"
     input.tool_id == "orders"
     input.name == "query"
 }`;
 
   const testCases = {
     query_read: {
-      input: '{ "tool": "orders", "name": "query", "sql_class": "read" }',
+      input: '{ "agent_id": "support", "tool_id": "orders", "name": "query", "sql_class": "read" }',
       ruleMatch: "orders-read",
       effect: "allow",
       effectClass: "kw-status-allow",
       desc: "Safe read executes immediately; upstream PostgreSQL is queried."
     },
     query_delete: {
-      input: '{ "tool": "orders", "name": "query", "sql_class": "destructive" }',
+      input: '{ "agent_id": "support", "tool_id": "orders", "name": "query", "sql_class": "destructive" }',
       ruleMatch: "orders-destroy",
       effect: "deny",
       effectClass: "kw-status-deny",
-      desc: "Destructive DDL is rejected with code 403 before opening upstream socket."
+      desc: "Destructive DDL is rejected before opening upstream socket."
     },
     catalog_refund: {
-      input: '{ "tool": "catalog", "name": "refund_order" }',
+      input: '{ "agent_id": "support", "tool_id": "catalog", "name": "refund_order" }',
       ruleMatch: "catalog-refund",
       effect: "require_approval",
       effectClass: "kw-status-pending",
@@ -102,7 +118,7 @@ visible if {
           <span className="kw-section-tag">Expressive Policy Engine</span>
           <h2 className="kw-section-title">Ordered Rules or Embedded Rego Modules</h2>
           <p className="kw-section-subtitle">
-            Define fine-grained capability policies in straightforward JSON or compile full Open Policy Agent modules.
+            Define fine-grained capability policies in straightforward JSON or compile Rego modules.
             First matching rule wins. Unmatched calls are denied by default.
           </p>
         </div>
@@ -115,7 +131,7 @@ visible if {
                 <span className="kw-window-dot kw-dot-red" />
                 <span className="kw-window-dot kw-dot-yellow" />
                 <span className="kw-window-dot kw-dot-green" />
-                <span className="kw-filename">{format === "rules" ? "examples/policy.json" : "examples/policy.rego"}</span>
+                <span className="kw-filename">{format === "rules" ? "examples/policy.json" : "sample.rego"}</span>
               </div>
               <div className="kw-format-toggle">
                 <button
@@ -132,7 +148,7 @@ visible if {
                 </button>
               </div>
             </div>
-            <pre className="kw-policy-pre">
+            <pre className="kw-policy-pre" tabIndex={0}>
               <code>{format === "rules" ? rulesCode : regoCode}</code>
             </pre>
           </div>
@@ -140,7 +156,7 @@ visible if {
           {/* Right: Interactive Evaluation Simulator */}
           <div className="kw-policy-tester">
             <div className="kw-tester-header">
-              <span className="kw-tester-title">Live Policy Evaluator</span>
+              <span className="kw-tester-title">Example decisions</span>
               <span className="kw-badge-pill">In-Process Go Core</span>
             </div>
 
@@ -170,7 +186,7 @@ visible if {
 
             <div className="kw-eval-box">
               <div className="kw-eval-label">Evaluated Context:</div>
-              <pre className="kw-eval-input">
+              <pre className="kw-eval-input" tabIndex={0}>
                 <code>{activeTest.input}</code>
               </pre>
 

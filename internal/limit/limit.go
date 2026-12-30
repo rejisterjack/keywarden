@@ -7,10 +7,11 @@ import (
 
 // Limiter is a per-key token bucket.
 type Limiter struct {
-	mu      sync.Mutex
-	rate    float64
-	burst   float64
-	buckets map[string]*bucket
+	mu        sync.Mutex
+	rate      float64
+	burst     float64
+	buckets   map[string]*bucket
+	nextSweep time.Time
 }
 
 type bucket struct {
@@ -28,14 +29,26 @@ func (l *Limiter) Allow(key string) bool {
 	if l == nil || key == "" {
 		return true
 	}
-	now := time.Now()
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if len(l.buckets) > 10000 {
-		l.buckets = map[string]*bucket{}
-	}
+	now := time.Now()
 	b := l.buckets[key]
 	if b == nil {
+		// A new key must never replenish active callers' quotas. Bound the
+		// cleanup cost and reclaim only buckets that would already be full.
+		if len(l.buckets) >= 10000 {
+			if !now.Before(l.nextSweep) {
+				for k, other := range l.buckets {
+					if other.tokens+now.Sub(other.at).Seconds()*l.rate >= l.burst {
+						delete(l.buckets, k)
+					}
+				}
+				l.nextSweep = now.Add(time.Second)
+			}
+			if len(l.buckets) >= 10000 {
+				return false
+			}
+		}
 		b = &bucket{tokens: l.burst, at: now}
 		l.buckets[key] = b
 	} else {

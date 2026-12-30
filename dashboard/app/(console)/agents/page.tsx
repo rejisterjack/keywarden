@@ -12,13 +12,13 @@ export default async function AgentsPage({
   if (loaded.error || !loaded.data) {
     return <ProxyDown message={loaded.error ?? "request failed"} />;
   }
-  const body = loaded.data;
+  const agents = loaded.data.agents ?? [];
   return (
     <>
       <h1>Agents</h1>
       <p className="lede">An agent is the identity a task token is issued to. Policy matches the id.</p>
-      {error ? <p className="error">{error}</p> : null}
-      {body.agents.map((agent) => (
+      {error ? <p className="error" role="alert">{error}</p> : null}
+      {agents.map((agent) => (
         <article className="card" key={agent.id}>
           <h2>{agent.name}</h2>
           <div className="meta">
@@ -37,7 +37,7 @@ export default async function AgentsPage({
           )}
         </article>
       ))}
-      {body.agents.length === 0 ? <p className="empty">No agents yet.</p> : null}
+      {agents.length === 0 ? <p className="empty">No agents yet.</p> : null}
       {meta.demo_lock ? null : (
         <form className="card" action={createAgent}>
           <h2>Register an agent</h2>

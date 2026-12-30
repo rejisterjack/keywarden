@@ -120,3 +120,61 @@ func TestParseRejectsAllowDefault(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestDiscoveryHonorsFirstMatch(t *testing.T) {
+	doc := Document{Version: 1, Rules: []Rule{
+		{ID: "block", Effect: Deny, Match: Match{Agent: "restricted"}},
+		{ID: "deny-read", Effect: Deny, When: When{SQL: "read"}},
+		{ID: "read", Effect: Allow, When: When{SQL: "read"}},
+		{ID: "update", Effect: RequireApproval, Match: Match{Name: "query"}, When: When{SQL: "mutating"}},
+	}}
+	if doc.MayList("restricted", "orders") || doc.Visible("restricted", "orders", "query") {
+		t.Fatal("unconditional deny should suppress discovery")
+	}
+	if !doc.MayList("other", "orders") || !doc.Visible("other", "orders", "query") || doc.Visible("other", "orders", "lookup") {
+		t.Fatal("visibility ignored class-specific first matches")
+	}
+	if _, _, err := Parse([]byte(`{"version":1} {}`)); err == nil {
+		t.Fatal("accepted two documents")
+	}
+}
+
+func TestVisibleForKind(t *testing.T) {
+	doc := Document{Version: 1, Rules: []Rule{{ID: "read", Effect: Allow, When: When{SQL: "read"}}}}
+	if doc.VisibleForKind("agent", "catalog", "query", "mcp_http") || !doc.VisibleForKind("agent", "orders", "query", "postgres") {
+		t.Fatal("SQL predicates must only match postgres")
+	}
+	doc.Rules = []Rule{
+		{ID: "read", Effect: Deny, When: When{SQL: "read"}},
+		{ID: "mutate", Effect: Deny, When: When{SQL: "mutating"}},
+		{ID: "destroy", Effect: Deny, When: When{SQL: "destructive"}},
+		{ID: "other", Effect: Allow},
+	}
+	if doc.VisibleForKind("agent", "orders", "query", "postgres") || !doc.VisibleForKind("agent", "catalog", "query", "mcp_http") {
+		t.Fatal("matched an impossible class")
+	}
+}
+
+func TestSQLStatementBoundaries(t *testing.T) {
+	for _, sql := range []string{
+		`SELECT(1)`,
+		`SELECT /* comment /* nested */ comment */ 1`,
+		`SELECT E'it\'s; a literal'`,
+		`SELECT $note$hello; world$note$`,
+		`SELECT 'it''s; a literal'`,
+		"SELECT 1 -- only a comment\r\n;",
+	} {
+		if Statements(sql) != 1 || Classify(sql) != "read" {
+			t.Errorf("expected one read: %q", sql)
+		}
+	}
+	for _, sql := range []string{`SELECT 'unfinished`, `SELECT /* open`, `SELECT $tag$unfinished`} {
+		if Statements(sql) != 0 || Classify(sql) != "destructive" {
+			t.Errorf("unfinished statement: %q", sql)
+		}
+	}
+	const batch = "SELECT 'one;two'; SELECT 2"
+	if Statements(batch) != 2 || Classify(batch) != "destructive" {
+		t.Fatal("batch was treated as one statement")
+	}
+}

@@ -26,7 +26,7 @@ export function Footer() {
         <div className="kw-footer-cols">
           <div className="kw-footer-col">
             <span className="kw-col-title">Navigation</span>
-            <a href="#interceptor">Live Sandbox</a>
+            <a href="#interceptor">Simulator</a>
             <a href="#architecture">Architecture</a>
             <a href="#policy">Policy Engine</a>
             <a href="#audit">Audit Ledger</a>

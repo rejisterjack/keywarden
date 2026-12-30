@@ -6,9 +6,13 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"time"
+
+	"github.com/google/uuid"
+	"github.com/rejisterjack/keywarden/internal/slug"
 )
 
 func task(args []string) error {
@@ -19,7 +23,7 @@ func task(args []string) error {
 	case "create":
 		return taskCreate(args[1:])
 	case "revoke":
-		if len(args) != 2 {
+		if len(args) != 2 || uuid.Validate(args[1]) != nil {
 			return fmt.Errorf("usage: keywarden task revoke <task-id>")
 		}
 		return api(http.MethodPost, "/v1/tasks/"+args[1]+"/revoke", nil, nil)
@@ -46,18 +50,24 @@ func taskCreate(args []string) error {
 				return fmt.Errorf("--ttl requires a value")
 			}
 			ttl = args[i]
+			if ttl == "" {
+				return fmt.Errorf("--ttl requires a duration")
+			}
 		case "--tool":
 			i++
 			if i >= len(args) {
 				return fmt.Errorf("--tool requires a value")
+			}
+			if !slug.OK(args[i]) {
+				return fmt.Errorf("--tool requires a valid tool id")
 			}
 			tools = append(tools, args[i])
 		default:
 			return fmt.Errorf("unknown argument %q", args[i])
 		}
 	}
-	if agent == "" {
-		return fmt.Errorf("--agent is required")
+	if !slug.OK(agent) {
+		return fmt.Errorf("--agent requires a valid agent id")
 	}
 	body := map[string]any{"agent_id": agent}
 	if ttl != "" {
@@ -65,7 +75,10 @@ func taskCreate(args []string) error {
 		if err != nil {
 			return fmt.Errorf("--ttl: %w", err)
 		}
-		body["ttl_seconds"] = int(d.Seconds())
+		if d < time.Second || d > 24*time.Hour || d%time.Second != 0 {
+			return fmt.Errorf("--ttl must be whole seconds from 1s to 24h")
+		}
+		body["ttl_seconds"] = int(d / time.Second)
 	}
 	if len(tools) > 0 {
 		body["tool_ids"] = tools
@@ -155,8 +168,8 @@ func orgToken(args []string) error {
 			return fmt.Errorf("unknown argument %q", args[i])
 		}
 	}
-	if orgID == "" {
-		return fmt.Errorf("--org is required")
+	if uuid.Validate(orgID) != nil {
+		return fmt.Errorf("--org requires a valid organization id")
 	}
 	body := map[string]any{}
 	if label != "" {
@@ -175,7 +188,16 @@ func policyCmd(args []string) error {
 	if len(args) != 2 || args[0] != "apply" {
 		return fmt.Errorf("usage: keywarden policy apply <file>")
 	}
-	raw, err := os.ReadFile(args[1])
+	var raw []byte
+	var err error
+	if args[1] == "-" {
+		raw, err = io.ReadAll(io.LimitReader(os.Stdin, 1<<20+1))
+		if len(raw) > 1<<20 {
+			return fmt.Errorf("policy exceeds 1 MiB")
+		}
+	} else {
+		raw, err = os.ReadFile(args[1])
+	}
 	if err != nil {
 		return err
 	}
@@ -223,7 +245,11 @@ func apiRaw(method, path string, raw []byte, dst any) error {
 	if base == "" {
 		base = "http://127.0.0.1:8080"
 	}
-	token := os.Getenv("KEYWARDEN_ADMIN_TOKEN")
+	u, err := url.Parse(base)
+	if err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return fmt.Errorf("KEYWARDEN_URL must be an HTTP(S) base URL without credentials, query or fragment")
+	}
+	token := strings.TrimSpace(os.Getenv("KEYWARDEN_ADMIN_TOKEN"))
 	if token == "" {
 		return fmt.Errorf("KEYWARDEN_ADMIN_TOKEN is required")
 	}
@@ -239,20 +265,30 @@ func apiRaw(method, path string, raw []byte, dst any) error {
 	if raw != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	res, err := http.DefaultClient.Do(req)
+	client := &http.Client{Timeout: 30 * time.Second, CheckRedirect: noRedirect}
+	res, err := client.Do(req)
 	if err != nil {
 		return err
 	}
 	defer res.Body.Close()
-	resp, err := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	resp, err := io.ReadAll(io.LimitReader(res.Body, 1<<20+1))
 	if err != nil {
 		return err
 	}
 	if res.StatusCode >= 300 {
-		return fmt.Errorf("%s %s: %s", method, path, strings.TrimSpace(string(resp)))
+		var problem struct{ Error string }
+		if json.Unmarshal(resp, &problem) == nil && problem.Error != "" && res.StatusCode < 500 {
+			return fmt.Errorf("%s %s: HTTP %d: %s", method, path, res.StatusCode, problem.Error)
+		}
+		return fmt.Errorf("%s %s: HTTP %d", method, path, res.StatusCode)
 	}
-	if dst == nil || res.StatusCode == http.StatusNoContent || len(bytes.TrimSpace(resp)) == 0 {
+	if len(resp) > 1<<20 {
+		return fmt.Errorf("admin response too large")
+	}
+	if dst == nil {
 		return nil
 	}
 	return json.Unmarshal(resp, dst)
 }
+
+func noRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }

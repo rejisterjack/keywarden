@@ -1,5 +1,7 @@
 # Testing
 
+**Use an isolated database.** The integration harness truncates product tables between cases. Never use a live or shared DSN for `KEYWARDEN_TEST_DATABASE_URL`.
+
 A change is releasable when CI is green on `main` and the release checks at the bottom of this page have been run on the commit whose subject starts with `release:`. A bug fix adds a regression test in the package that owns the failure.
 
 ```
@@ -33,11 +35,11 @@ CI runs `go test ./...`, staticcheck, govulncheck, the dashboard production buil
 1. `/healthz` and `/readyz` return ok. `/v1/meta` reports demo and a version.
 2. Issue a task for the seeded `support` agent.
 3. `SELECT` on `orders__query` returns the fictional row.
-4. `DROP` is denied and the orders table still exists.
-5. `DELETE` stays pending until that argument hash is approved. Repeating the same decision and rejecting the opposite decision are covered by `TestAllowDenyAndApproval`.
+4. `DROP` against a random unregistered table name is denied and the orders table still exists.
+5. The script denies one zero-row `DELETE`, then approves a new one by request ID and exact arguments. Order 1042 must still be present. Repeating the same decision and rejecting the opposite decision are covered by `TestAllowDenyAndApproval`.
 6. `keywarden audit verify` reports the chain intact. The script checks `GET /v1/audit/verify`.
 7. Revoke the task. The next `POST /mcp` is 401.
-8. Create two organizations with the process admin token. An agent created in the first is invisible to the second. The second token cannot decide an approval id from the first.
+8. On unlocked demos create two organizations with the process admin token. Locked demos verify the write restriction instead. An agent created in the first is invisible to the second. The second token cannot decide an approval id from the first.
 
 ## Edge and boundary
 
@@ -49,6 +51,10 @@ CI runs `go test ./...`, staticcheck, govulncheck, the dashboard production buil
 - **Dashboard.** Empty lists render the empty state. Non-JSON config or secret is rejected in the server action before a successful save. `ttl_seconds` of 0 is rejected.
 - **Startup.** Missing vault key, an admin token under 16 characters, `KEYWARDEN_REQUIRE_DEMO` without demo, demo plus stdio, and demo lock without demo refuse to boot. Covered by `internal/config/config_test.go`.
 
+## Private trial
+
+Run `python3 -B scripts/verify-selfhost.py` with Docker Compose from the repository root. This creates a unique project with random credentials and loopback ports, checks both example policies through the real CLI, restarts, exercises 50 concurrent reads, revokes access, verifies the chain and inspects service logs for fixture credentials. The script discards only its temporary project. The private dashboard needs a separate TLS browser check on the intended host.
+
 ## Regression
 
 A push to `main` runs the CI jobs in `.github/workflows/ci.yml`. Nothing else does. A failing test, staticcheck, govulncheck, dashboard build, image build, Compose journey, or Playwright smoke blocks the release.
@@ -57,9 +63,9 @@ Name a new regression test after the failure it locks in. The deny-does-not-dial
 
 ## Non-functional
 
-- **Security.** govulncheck runs on Go 1.27.4 or newer. The vault test fails if ciphertext is moved onto another tool id. Redaction tests mask secret-shaped log fields. Demo mode rejects a secret that is not marked `kw_demo=fake` and an upstream that is not the fixture or the orders database. Task and admin tokens are stored as SHA-256 only.
+- **Security.** govulncheck runs on Go 1.27.5 in CI. The vault test fails if ciphertext is moved onto another tool id. Redaction tests mask secret-shaped log fields. Demo mode rejects a secret that is not marked `kw_demo=fake` and an upstream that is not the fixture or the orders database. Task and admin tokens are stored as SHA-256 only.
 - **Reliability.** `/readyz` depends on Postgres. In-flight approvals from a previous process are expired on boot. The server write timeout stays above the 10 minute approval maximum.
-- **Performance.** `go test -bench=. ./internal/policy` benchmarks rules and Rego evaluation. It does not block CI on a latency number. A manual check, not a CI gate, is 50 concurrent allow-path calls against Compose: zero 5xx, and 429 once the caller passes `KEYWARDEN_MCP_RPS`.
+- **Performance.** `go test -bench=. ./internal/policy` benchmarks rules and Rego evaluation. It does not block CI on a latency number. The private trial checks 50 concurrent allow-path calls. Separately verify 429 after consuming the configured burst faster than the refill rate.
 - **Usability.** On a release candidate, walk the dashboard at desktop width and at 390 pixels: landing, login, approvals, tasks, audit, agents, tools, and policy. The issued token is readable. The demo banner is visible when `/v1/meta` says demo.
 
 ## Release sign-off

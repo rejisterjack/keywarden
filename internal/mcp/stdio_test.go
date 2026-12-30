@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestMain(m *testing.M) {
@@ -56,11 +57,21 @@ func runStdioFixture() {
 				"capabilities":    map[string]any{},
 				"serverInfo":      map[string]any{"name": "fixture", "version": "0"},
 			}})
+		case "tools/list":
+			writeLine(map[string]any{"jsonrpc": "2.0", "method": "notifications/progress"})
+			result := map[string]any{"tools": []Tool{{Name: "first"}}, "nextCursor": "next"}
+			if bytes.Contains(req.Params, []byte("next")) {
+				result = map[string]any{"tools": []Tool{{Name: "second"}}}
+			}
+			writeLine(Result{JSONRPC: "2.0", ID: req.ID, Result: result})
 		case "tools/call":
 			var params struct {
 				Name string `json:"name"`
 			}
 			_ = json.Unmarshal(req.Params, &params)
+			if params.Name == "wait" {
+				time.Sleep(10 * time.Second)
+			}
 			text := "ok"
 			if params.Name == "env" {
 				text = strings.Join(os.Environ(), "\n")
@@ -76,4 +87,11 @@ func writeLine(v any) {
 	raw, _ := json.Marshal(v)
 	raw = append(raw, '\n')
 	_, _ = os.Stdout.Write(raw)
+}
+
+func TestStdioListMultiplePages(t *testing.T) {
+	tools, err := (Stdio{}).List(t.Context(), os.Args[0], []string{"stdio-fixture"}, nil)
+	if err != nil || len(tools) != 2 || tools[1].Name != "second" {
+		t.Fatalf("tools: %v %v", tools, err)
+	}
 }

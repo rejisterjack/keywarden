@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -145,4 +146,46 @@ func captureStdout(t *testing.T, fn func()) string {
 		t.Fatal(err)
 	}
 	return buf.String()
+}
+
+func TestCLIInputValidation(t *testing.T) {
+	t.Setenv("KEYWARDEN_URL", "http://127.0.0.1:1")
+	for _, ttl := range []string{"0", "1.5s", "25h", "-1s", ""} {
+		if err := taskCreate([]string{"--agent", "support", "--ttl", ttl}); err == nil || !strings.Contains(err.Error(), "--ttl") {
+			t.Errorf("unexpected TTL outcome for %q: %v", ttl, err)
+		}
+	}
+	if err := task([]string{"revoke", "../tasks"}); err == nil || !strings.Contains(err.Error(), "usage") {
+		t.Fatalf("invalid id: %v", err)
+	}
+}
+
+func TestAdminClientAndReadinessDoNotFollowRedirects(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/target" {
+			t.Error("unexpected redirect")
+			return
+		}
+		if r.URL.Path == "/empty" {
+			w.WriteHeader(204)
+			return
+		}
+		http.Redirect(w, r, "/target", http.StatusTemporaryRedirect)
+	}))
+	defer srv.Close()
+	t.Setenv("KEYWARDEN_URL", srv.URL)
+	t.Setenv("KEYWARDEN_ADMIN_TOKEN", "synthetic-only-value")
+	t.Setenv("KEYWARDEN_HTTP_ADDR", srv.Listener.Addr().String())
+	if err := checkReady(); err == nil {
+		t.Fatal("redirect counted as ready")
+	}
+	if err := api("POST", "/redirect", nil, nil); err == nil {
+		t.Fatal("accepted redirect")
+	}
+	if err := api("POST", "/empty", nil, &map[string]any{}); err == nil {
+		t.Fatal("missing response counted as successful issuance")
+	}
+	if got := safeError(errors.New("invalid synthetic-only-value")); strings.Contains(got, "synthetic") {
+		t.Fatal("admin value leaked")
+	}
 }

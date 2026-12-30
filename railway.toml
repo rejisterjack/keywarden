@@ -4,5 +4,5 @@ dockerfilePath = "deploy/Dockerfile"
 
 [deploy]
 startCommand = "/keywarden serve"
-healthcheckPath = "/healthz"
+healthcheckPath = "/readyz"
 healthcheckTimeout = 30

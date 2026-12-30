@@ -1,5 +1,7 @@
 # Ship Readiness Report — Keywarden
 
+> Historical November snapshot. Use [current verification](docs/status/RELEASE_VERIFICATION.md) for release decisions.
+
 Keywarden is a least-privilege proxy for agent tool calls. The agent receives a short-lived `kwt_` task token, the real credential stays in an AES-GCM vault, and policy allows, denies, or waits for a person before any upstream call.
 Platform engineers point an agent at `POST /mcp`. Operators use the Next.js dashboard to approve a waiting call and read the hash-chained audit log.
 The core journey is seed a demo agent and tool, apply a policy, issue a task token, call `orders__query`, and see a read succeed, a destructive statement denied, and a mutation complete only after approval.

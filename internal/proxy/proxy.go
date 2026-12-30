@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -9,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/rejisterjack/keywarden/internal/approval"
@@ -33,6 +35,7 @@ type taskKey struct{}
 
 // WithTask stores the authenticated task on ctx.
 func WithTask(ctx context.Context, task store.Task) context.Context {
+	ctx = mcp.WithSessionScope(ctx, task.ID.String())
 	return context.WithValue(ctx, taskKey{}, task)
 }
 
@@ -113,7 +116,7 @@ func (p *Proxy) list(ctx context.Context, task store.Task) ([]mcp.Tool, error) {
 	}
 	out := []mcp.Tool{}
 	for _, pub := range tools {
-		if !task.Allows(pub.ID) {
+		if !task.Allows(pub.ID) || !doc.MayList(task.AgentID, pub.ID) {
 			continue
 		}
 		full, err := p.Store.GetTool(ctx, pub.ID)
@@ -129,7 +132,7 @@ func (p *Proxy) list(ctx context.Context, task store.Task) ([]mcp.Tool, error) {
 			return nil, err
 		}
 		for _, tool := range listed {
-			if !doc.Visible(task.AgentID, full.ID, tool.Name) {
+			if !doc.VisibleForKind(task.AgentID, full.ID, tool.Name, full.Kind) {
 				continue
 			}
 			if tool.InputSchema == nil {
@@ -154,10 +157,11 @@ func (p *Proxy) call(ctx context.Context, task store.Task, params json.RawMessag
 	if !ok {
 		return mcp.ToolResult{}, fail.New(400, "tool name must be toolId__name")
 	}
-	argsHash, redacted, original, value, err := canonArgs(body.Arguments)
+	args, err := canonArgs(body.Arguments)
 	if err != nil {
 		return mcp.ToolResult{}, err
 	}
+	argsHash, redacted := args.hash, args.redacted
 	base := map[string]any{
 		"request_id":    requestid.From(ctx),
 		"task_id":       task.ID.String(),
@@ -165,7 +169,7 @@ func (p *Proxy) call(ctx context.Context, task store.Task, params json.RawMessag
 		"tool_id":       toolID,
 		"mcp_tool":      name,
 		"args_hash":     hex.EncodeToString(argsHash),
-		"args_redacted": value,
+		"args_redacted": args.redactedValue,
 	}
 	if !task.Allows(toolID) {
 		return p.refuse(ctx, task, toolID, name, redacted, argsHash, "", "task does not include this tool", base)
@@ -179,9 +183,9 @@ func (p *Proxy) call(ctx context.Context, task store.Task, params json.RawMessag
 	}
 	sqlClass := ""
 	if tool.Kind == "postgres" {
-		sqlText, err := sqlText(original)
+		sqlText, err := sqlText(args.original)
 		if err != nil {
-			return mcp.ToolResult{}, err
+			return p.refuse(ctx, task, toolID, name, redacted, argsHash, "", publicErr(err), base)
 		}
 		if name != "query" {
 			return p.refuse(ctx, task, toolID, name, redacted, argsHash, "", "unknown tool", base)
@@ -189,24 +193,48 @@ func (p *Proxy) call(ctx context.Context, task store.Task, params json.RawMessag
 		sqlClass = policy.Classify(sqlText)
 		base["sql_class"] = sqlClass
 	}
-	doc, err := p.Store.ActiveDocument(ctx)
+	doc, policyID, err := p.Store.ActiveDocumentID(ctx)
 	if err != nil {
 		return mcp.ToolResult{}, err
 	}
+	base["policy_id"] = policyID.String()
 	decision := doc.Evaluate(policy.Input{AgentID: task.AgentID, ToolID: toolID, Name: name, SQLClass: sqlClass})
 	base["rule_id"] = decision.RuleID
 	base["reason"] = decision.Reason
 	base["decision"] = decision.Effect
-	switch decision.Effect {
-	case policy.Deny:
+	if decision.Effect != policy.Allow && decision.Effect != policy.RequireApproval {
 		return p.refuse(ctx, task, toolID, name, redacted, argsHash, decision.RuleID, decision.Reason, base)
-	case policy.Allow:
-		return p.forward(ctx, task, tool, name, body.Arguments, redacted, argsHash, "allow", decision.RuleID, decision.Reason, base)
-	case policy.RequireApproval:
-		return p.approveThenForward(ctx, task, tool, name, body.Arguments, redacted, argsHash, decision, base)
-	default:
-		return p.refuse(ctx, task, toolID, name, redacted, argsHash, decision.RuleID, "denied", base)
 	}
+	in := store.CallInput{
+		TaskID: task.ID, AgentID: task.AgentID, ToolID: tool.ID, MCPToolName: name,
+		ArgsRedacted: redacted, ArgsHash: argsHash, RuleID: decision.RuleID, Reason: decision.Reason,
+		RequestID: requestid.From(ctx), Audit: base,
+	}
+	var call store.Call
+	if decision.Effect == policy.RequireApproval {
+		base["decision"] = "pending"
+		var appr store.Approval
+		call, appr, err = p.Store.RecordPending(ctx, in, decision.Timeout)
+		if err != nil {
+			return mcp.ToolResult{}, err
+		}
+		status, err := approval.Wait(ctx, p.Store, appr.ID)
+		if err != nil {
+			return mcp.ToolResult{}, err
+		}
+		if status != "approved" {
+			return mcp.TextResult("denied: approval "+status, true), nil
+		}
+		base["decision"] = "approved"
+	} else {
+		in.Decision = "allow"
+		in.AuditType = "tool_call.allowed"
+		call, err = p.Store.RecordCall(ctx, in)
+		if err != nil {
+			return mcp.ToolResult{}, err
+		}
+	}
+	return p.execute(ctx, tool, call.ID, policyID, name, args.raw, argsHash, base)
 }
 
 func (p *Proxy) refuse(ctx context.Context, task store.Task, toolID, name string, redacted, argsHash []byte, rule, reason string, audit map[string]any) (mcp.ToolResult, error) {
@@ -225,114 +253,91 @@ func (p *Proxy) refuse(ctx context.Context, task store.Task, toolID, name string
 	return mcp.TextResult("denied: "+reason, true), nil
 }
 
-func (p *Proxy) approveThenForward(ctx context.Context, task store.Task, tool store.Tool, name string, args, redacted, argsHash []byte, decision policy.Decision, audit map[string]any) (mcp.ToolResult, error) {
-	audit["decision"] = "pending"
-	call, appr, err := p.Store.RecordPending(ctx, store.CallInput{
-		TaskID: task.ID, AgentID: task.AgentID, ToolID: tool.ID, MCPToolName: name,
-		ArgsRedacted: redacted, ArgsHash: argsHash, RuleID: decision.RuleID, Reason: decision.Reason,
-		RequestID: requestid.From(ctx), Audit: audit,
-	}, decision.Timeout)
-	if err != nil {
-		return mcp.ToolResult{}, err
+func (p *Proxy) execute(ctx context.Context, tool store.Tool, callID, policyID uuid.UUID, name string, args, argsHash []byte, audit map[string]any) (mcp.ToolResult, error) {
+	// A client disconnect must not discard the outcome or change the audit tenant.
+	finish := func(status string, result mcp.ToolResult, resultErr error) (mcp.ToolResult, error) {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		audit["upstream_status"] = status
+		if err := p.Store.FinishCall(cleanup, callID, status, "tool_call.completed", audit); err != nil {
+			return mcp.ToolResult{}, err
+		}
+		return result, resultErr
 	}
-	status, err := approval.Wait(ctx, p.Store, appr.ID)
-	if err != nil {
-		return mcp.ToolResult{}, err
-	}
-	if ctx.Err() != nil {
-		return mcp.TextResult("denied: request cancelled before the call was forwarded", true), nil
-	}
-	if status != "approved" {
-		completed := cloneAudit(audit)
-		completed["decision"] = status
-		completed["tool_call_id"] = call.ID.String()
-		_ = p.Store.FinishCall(ctx, call.ID, "not_called", "tool_call.completed", completed)
-		return mcp.TextResult("denied: approval "+status, true), nil
-	}
-	fresh, err := p.Store.GetTool(ctx, tool.ID)
-	if err != nil {
-		return mcp.ToolResult{}, err
-	}
-	return p.execute(ctx, fresh, call.ID, name, args, audit, "approved")
-}
-
-func (p *Proxy) forward(ctx context.Context, task store.Task, tool store.Tool, name string, args, redacted, argsHash []byte, decision, rule, reason string, audit map[string]any) (mcp.ToolResult, error) {
-	audit["decision"] = decision
-	call, err := p.Store.RecordCall(ctx, store.CallInput{
-		TaskID: task.ID, AgentID: task.AgentID, ToolID: tool.ID, MCPToolName: name,
-		ArgsRedacted: redacted, ArgsHash: argsHash, Decision: decision, RuleID: rule, Reason: reason,
-		RequestID: requestid.From(ctx), UpstreamStatus: "",
-		AuditType: "tool_call.allowed", Audit: audit,
-	})
-	if err != nil {
-		return mcp.ToolResult{}, err
-	}
-	return p.execute(ctx, tool, call.ID, name, args, audit, decision)
-}
-
-func (p *Proxy) execute(ctx context.Context, tool store.Tool, callID uuid.UUID, name string, args []byte, audit map[string]any, decision string) (mcp.ToolResult, error) {
-	if err := p.Store.MarkRunning(ctx, callID); err != nil {
-		return mcp.TextResult("denied: call was not forwarded", true), nil
+	if err := p.Store.MarkRunning(ctx, callID, tool, policyID, argsHash); err != nil {
+		if !fail.IsStatus(err, 409) && ctx.Err() == nil {
+			return mcp.ToolResult{}, err
+		}
+		audit["error"] = "authorization changed or request cancelled"
+		return finish("not_called", mcp.TextResult("denied: call was not forwarded", true), nil)
 	}
 	secretRaw, err := p.Store.OpenSecret(tool)
 	if err != nil {
-		completed := cloneAudit(audit)
-		completed["decision"] = decision
-		completed["tool_call_id"] = callID.String()
-		completed["error"] = "secret unavailable"
-		_ = p.Store.FinishCall(context.Background(), callID, "error", "tool_call.completed", completed)
-		return mcp.ToolResult{}, err
+		audit["error"] = "secret unavailable"
+		return finish("error", mcp.ToolResult{}, err)
 	}
 	result, err := p.Up.Call(ctx, tool, secretRaw, name, args)
-	completed := cloneAudit(audit)
-	completed["decision"] = decision
-	completed["tool_call_id"] = callID.String()
 	if err != nil {
-		completed["error"] = publicErr(err)
-		_ = p.Store.FinishCall(context.Background(), callID, "error", "tool_call.completed", completed)
-		return mcp.TextResult("upstream error: "+publicErr(err), true), nil
+		audit["error"] = publicErr(err)
+		return finish("error", mcp.TextResult("upstream error: "+publicErr(err), true), nil)
 	}
-	completed["upstream_status"] = "ok"
-	if err := p.Store.FinishCall(ctx, callID, "ok", "tool_call.completed", completed); err != nil {
-		return mcp.ToolResult{}, err
-	}
-	if tool.Kind != "postgres" {
+	switch tool.Kind {
+	case "mcp_http", "mcp_stdio":
 		var parsed mcp.ToolResult
 		if err := json.Unmarshal([]byte(result), &parsed); err == nil && parsed.Content != nil {
-			return parsed, nil
+			if parsed.IsError {
+				return finish("error", parsed, nil)
+			}
+			return finish("ok", parsed, nil)
+		}
+	case "http", "aws_http", "gcp_http", "azure_http":
+		var response struct {
+			Status int `json:"status"`
+		}
+		if err := json.Unmarshal([]byte(result), &response); err == nil {
+			audit["http_status"] = response.Status
+			if response.Status < 200 || response.Status >= 300 {
+				return finish("error", mcp.TextResult(result, true), nil)
+			}
 		}
 	}
-	return mcp.TextResult(result, false), nil
+	return finish("ok", mcp.TextResult(result, false), nil)
 }
 
-func canonArgs(raw json.RawMessage) (hash []byte, redacted json.RawMessage, original, redactedValue any, err error) {
-	if len(strings.TrimSpace(string(raw))) == 0 {
+// The bytes sent upstream must be the same canonical bytes that were hashed.
+type callArgs struct {
+	hash          []byte
+	raw, redacted json.RawMessage
+	original      map[string]any
+	redactedValue any
+}
+
+func canonArgs(raw json.RawMessage) (callArgs, error) {
+	if len(raw) == 0 {
 		raw = []byte(`{}`)
 	}
-	c, err := canonical.FromJSON(raw)
-	if err != nil {
-		return nil, nil, nil, nil, fail.New(400, "arguments must be JSON")
-	}
-	var v any
-	dec := json.NewDecoder(strings.NewReader(string(c)))
+	var args callArgs
+	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
-	if err := dec.Decode(&v); err != nil {
-		return nil, nil, nil, nil, fail.New(400, "arguments must be JSON")
+	if err := dec.Decode(&args.original); err != nil || args.original == nil {
+		return callArgs{}, fail.New(400, "arguments must be a JSON object")
 	}
-	if _, ok := v.(map[string]any); !ok {
-		return nil, nil, nil, nil, fail.New(400, "arguments must be a JSON object")
-	}
-	sum := sha256.Sum256(c)
-	red := redact.Value(v)
-	rb, err := canonical.Bytes(red)
+	var err error
+	args.raw, err = canonical.Bytes(args.original)
 	if err != nil {
-		return nil, nil, nil, nil, err
+		return callArgs{}, err
 	}
-	return sum[:], rb, v, red, nil
+	sum := sha256.Sum256(args.raw)
+	args.hash = sum[:]
+	args.redactedValue = redact.Value(args.original)
+	args.redacted, err = canonical.Bytes(args.redactedValue)
+	return args, err
 }
 
-func sqlText(v any) (string, error) {
-	m, _ := v.(map[string]any)
+func sqlText(m map[string]any) (string, error) {
+	if len(m) != 1 {
+		return "", fail.New(400, "only sql is accepted")
+	}
 	s, _ := m["sql"].(string)
 	if strings.TrimSpace(s) == "" {
 		return "", fail.New(400, "sql is required")
@@ -373,24 +378,12 @@ func okSlug(id string) bool {
 	return !strings.Contains(id, "__")
 }
 
-func cloneAudit(in map[string]any) map[string]any {
-	out := make(map[string]any, len(in)+2)
-	for k, v := range in {
-		out[k] = v
-	}
-	return out
-}
-
 func publicErr(err error) string {
 	var fe *fail.Error
 	if errors.As(err, &fe) {
-		return fe.Error()
+		return redact.String(fe.Error())
 	}
-	msg := redact.String(err.Error())
-	if msg == "" {
-		return "request failed"
-	}
-	return msg
+	return "request failed"
 }
 
 func readBody(r *http.Request) ([]byte, error) {

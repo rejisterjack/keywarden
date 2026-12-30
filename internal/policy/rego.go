@@ -3,30 +3,66 @@ package policy
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"strings"
 	"time"
 
 	"github.com/open-policy-agent/opa/v1/ast"
 	"github.com/open-policy-agent/opa/v1/rego"
+	"github.com/rejisterjack/keywarden/internal/slug"
 )
 
 // regoTimeout bounds one policy evaluation. A slow module denies the call
 // rather than stalling the data plane.
 const regoTimeout = 2 * time.Second
 
-// compileRego parses a module so invalid policies fail at apply time.
-func compileRego(module string) error {
-	_, err := prepareRego(context.Background(), "data.keywarden.decision", module)
-	return err
+// Compile once for the parsed document, including discovery over many names.
+type regoPolicy struct {
+	module   string
+	decision rego.PreparedEvalQuery
+	visible  *rego.PreparedEvalQuery
+}
+
+func preparePolicy(module string) (*regoPolicy, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), regoTimeout)
+	defer cancel()
+	q, err := prepareRego(ctx, "data.keywarden.decision", module)
+	if err != nil {
+		return nil, err
+	}
+	p := &regoPolicy{module: module, decision: q}
+	for _, m := range q.Modules() {
+		for _, rule := range m.Rules {
+			if rule.Ref().String() == "data.keywarden.visible" {
+				v, err := prepareRego(ctx, "data.keywarden.visible", module)
+				if err != nil {
+					return nil, err
+				}
+				p.visible = &v
+				return p, nil
+			}
+		}
+	}
+	return p, nil
+}
+
+func (d Document) regoPolicy() (*regoPolicy, error) {
+	if d.compiled != nil && d.compiled.module == d.Rego {
+		return d.compiled, nil
+	}
+	return preparePolicy(d.Rego)
 }
 
 // prepareRego compiles a module with the supported OPA v1 API.
 // Rego v1 is tried first. Modules written in the older syntax, including
 // those that opt in with `import rego.v1`, still compile.
 func prepareRego(ctx context.Context, query, module string) (rego.PreparedEvalQuery, error) {
+	// Policy evaluation is local. A policy cannot perform network requests
+	// or consult the proxy process environment.
+	blocked := map[string]struct{}{"http.send": {}, "net.lookup_ip_addr": {}, "opa.runtime": {}}
 	prepared, v1Err := rego.New(
 		rego.Query(query),
+		rego.UnsafeBuiltins(blocked),
+		rego.StrictBuiltinErrors(true),
 		rego.Module("policy.rego", module),
 		rego.SetRegoVersion(ast.RegoV1),
 	).PrepareForEval(ctx)
@@ -35,6 +71,8 @@ func prepareRego(ctx context.Context, query, module string) (rego.PreparedEvalQu
 	}
 	prepared, v0Err := rego.New(
 		rego.Query(query),
+		rego.UnsafeBuiltins(blocked),
+		rego.StrictBuiltinErrors(true),
 		rego.Module("policy.rego", module),
 		rego.SetRegoVersion(ast.RegoV0),
 	).PrepareForEval(ctx)
@@ -47,22 +85,23 @@ func prepareRego(ctx context.Context, query, module string) (rego.PreparedEvalQu
 	return rego.PreparedEvalQuery{}, v0Err
 }
 
-// evaluateVisible runs data.keywarden.visible when the module defines it.
-// That rule answers tools/list visibility with the argument predicates
-// unknown. Modules without it fall back to evaluateRego with sql_class empty.
-func evaluateVisible(module string, in Input) (bool, bool) {
+func (d Document) regoVisible(in Input) bool {
+	p, err := d.regoPolicy()
+	if err != nil {
+		return false
+	}
+	if p.visible == nil {
+		decision := p.evaluate(in)
+		return decision.Effect == Allow || decision.Effect == RequireApproval
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), regoTimeout)
 	defer cancel()
-	q, err := prepareRego(ctx, "data.keywarden.visible", module)
-	if err != nil {
-		return false, false
+	rs, err := p.visible.Eval(ctx, rego.EvalInput(inputMap(in)))
+	if err != nil || len(rs) != 1 || len(rs[0].Expressions) != 1 {
+		return false
 	}
-	rs, err := q.Eval(ctx, rego.EvalInput(inputMap(in)))
-	if err != nil || len(rs) == 0 {
-		return false, false
-	}
-	visible, ok := rs[0].Expressions[0].Value.(bool)
-	return visible, ok
+	visible, _ := rs[0].Expressions[0].Value.(bool)
+	return visible
 }
 
 func inputMap(in Input) map[string]any {
@@ -79,59 +118,60 @@ func inputMap(in Input) map[string]any {
 //	{"effect": "allow"|"deny"|"require_approval", "rule_id": "...", "timeout_seconds": n}
 //
 // An undefined or malformed decision denies the call.
-func evaluateRego(module string, in Input) Decision {
+func (d Document) evaluateRego(in Input) Decision {
+	p, err := d.regoPolicy()
+	if err != nil {
+		return Decision{Effect: Deny, Reason: "policy module failed to compile"}
+	}
+	return p.evaluate(in)
+}
+
+func (p *regoPolicy) evaluate(in Input) Decision {
 	ctx, cancel := context.WithTimeout(context.Background(), regoTimeout)
 	defer cancel()
-	q, err := prepareRego(ctx, "data.keywarden.decision", module)
+	rs, err := p.decision.Eval(ctx, rego.EvalInput(inputMap(in)))
 	if err != nil {
-		return Decision{Effect: Deny, Reason: "policy module failed to compile: " + err.Error()}
+		return Decision{Effect: Deny, Reason: "policy evaluation failed"}
 	}
-	input := inputMap(in)
-	rs, err := q.Eval(ctx, rego.EvalInput(input))
-	if err != nil {
-		return Decision{Effect: Deny, Reason: "policy evaluation failed: " + err.Error()}
-	}
-	if len(rs) == 0 {
+	if len(rs) != 1 || len(rs[0].Expressions) != 1 {
 		return Decision{Effect: Deny, Reason: "no rego decision"}
 	}
+	invalid := Decision{Effect: Deny, Reason: "malformed rego decision"}
 	raw, ok := rs[0].Expressions[0].Value.(map[string]any)
 	if !ok {
-		return Decision{Effect: Deny, Reason: "rego decision must be an object"}
+		return invalid
 	}
 	effect, _ := raw["effect"].(string)
-	ruleID, _ := raw["rule_id"].(string)
-	switch effect {
-	case Allow, RequireApproval, Deny:
-	default:
-		return Decision{Effect: Deny, RuleID: ruleID, Reason: denyReason(effect, ruleID)}
+	if effect != Allow && effect != Deny && effect != RequireApproval {
+		return invalid
 	}
-	if effect == Deny {
-		reason := "rego decision"
-		if ruleID != "" {
-			reason = "matched rego rule " + ruleID
-		}
-		return Decision{Effect: Deny, RuleID: ruleID, Reason: reason}
-	}
-	decision := Decision{Effect: effect, RuleID: ruleID, Reason: "rego decision"}
+	decision := Decision{Effect: effect, Reason: "rego decision"}
 	if effect == RequireApproval {
-		decision.Timeout = 120 * time.Second
-		if seconds, ok := raw["timeout_seconds"].(json.Number); ok {
-			if n, err := seconds.Int64(); err == nil && n >= 1 && n <= 600 {
-				decision.Timeout = time.Duration(n) * time.Second
+		decision.Timeout = defaultTimeout
+	}
+	for key, val := range raw {
+		switch key {
+		case "effect":
+		case "rule_id":
+			ruleID, ok := val.(string)
+			if !ok || !slug.OK(ruleID) {
+				return invalid
 			}
-		} else if f, ok := raw["timeout_seconds"].(float64); ok && f >= 1 && f <= 600 {
-			decision.Timeout = time.Duration(f) * time.Second
+			decision.RuleID = ruleID
+			decision.Reason = "matched rego rule " + ruleID
+		case "timeout_seconds":
+			seconds, ok := val.(json.Number)
+			if !ok || effect != RequireApproval {
+				return invalid
+			}
+			n, err := seconds.Int64()
+			if err != nil || n < 1 || n > int64(maxTimeout/time.Second) {
+				return invalid
+			}
+			decision.Timeout = time.Duration(n) * time.Second
+		default:
+			return invalid
 		}
 	}
 	return decision
-}
-
-func denyReason(effect, ruleID string) string {
-	if effect == "" {
-		if ruleID != "" {
-			return fmt.Sprintf("rego rule %s returned no effect", ruleID)
-		}
-		return "rego decision has no effect"
-	}
-	return "rego returned unknown effect " + effect
 }

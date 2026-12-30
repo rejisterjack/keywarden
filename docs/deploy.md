@@ -7,10 +7,10 @@ Self-hosting is the product. The public instance is a fictional demo and must st
 From the repository root:
 
 ```bash
-docker compose -f deploy/compose/docker-compose.yml up --build
+docker compose -f deploy/compose/docker-compose.yml up --build -d --wait
 ```
 
-The proxy listens on port 8080 and the dashboard on port 3000. The Compose file turns on demo mode and seeds the fictional support agent, orders database, and catalog fixture. The dashboard password in that file is `local-demo-password`. Replace `KEYWARDEN_VAULT_KEY`, `KEYWARDEN_ADMIN_TOKEN`, `KEYWARDEN_DASHBOARD_PASSWORD`, and `KEYWARDEN_SESSION_SECRET` before you register anything that is not fake, and set `KEYWARDEN_DEMO=0` when you are ready to store real secrets.
+The proxy listens on port 8080 and the dashboard on port 3000. The Compose file turns on demo mode and seeds the fictional support agent, orders database, and catalog fixture. The dashboard password in that file is `local-demo-password`. Ports are bound to loopback. The local override maps 18080 and 13000 while the fixture stays on the container’s own port 8080. The demo includes published secrets. Never reuse its volume for real data.
 
 Back up the Postgres volume. The vault key is not in the volume. A backup without the key cannot be opened.
 
@@ -43,7 +43,9 @@ KEYWARDEN_VAULT_KEY=...           # openssl rand -base64 32
 KEYWARDEN_ADMIN_TOKEN=...         # at least 16 characters, not the example
 KEYWARDEN_PUBLIC_URL=https://...  # the proxy URL
 KEYWARDEN_TRUST_PROXY=1
-KEYWARDEN_FIXTURE_URL=http://127.0.0.1:8080/demo/mcp
+
+# Omit KEYWARDEN_FIXTURE_URL when the hosting service assigns PORT.
+# Otherwise use the loopback URL with the actual in-container port.
 ```
 
 `KEYWARDEN_REQUIRE_DEMO` stops the process if demo mode is off. Demo mode rejects secrets that are not marked `kw_demo=fake`, rejects MCP servers other than the fixture, and rejects any Postgres DSN that is not the orders database. `KEYWARDEN_DEMO_LOCK` rejects agent, tool, and policy edits after seed. Approvals and task tokens still work, which is the point of the demo.
@@ -55,9 +57,10 @@ KEYWARDEN_API_URL=https://<proxy-host>
 KEYWARDEN_ADMIN_TOKEN=<same admin token>
 KEYWARDEN_DASHBOARD_PASSWORD=<a password you are willing to publish>
 KEYWARDEN_SESSION_SECRET=<openssl rand -base64 32>
+KEYWARDEN_COOKIE_SECURE=1
 ```
 
-Publish the dashboard password in the demo instructions. Do not publish the admin token or the vault key. The browser only receives a session cookie.
+Share only the fictional dashboard password after verifying the lock and hostname. Do not publish the admin token or the vault key. The browser only receives a session cookie.
 
 Do not point `KEYWARDEN_ORDERS_DSN` at the Keywarden database. The orders role should own only the fictional `orders` table.
 
@@ -74,13 +77,42 @@ Work through this once the three services exist. The target hostname is `keyward
 
 ## Real self-host
 
-Run Compose, or the same Docker image, with `KEYWARDEN_DEMO` unset. Generate a vault key and an admin token that have never been committed. Put the proxy on a private network. Terminate TLS in front of it. Keep stdio tools off unless you intend to run child processes as the proxy user.
+The private Compose project starts empty and binds only to loopback. Its application role owns the control database without cluster administrator privileges. The orders database, fixture, automatic seeding and stdio are disabled. The dashboard requires a TLS frontend for secure cookies. Use a trusted reverse proxy in front of the dashboard and restrict the proxy API to approved networks. Terminate TLS on both external endpoints. Allow more than 10 minutes for a held call plus its upstream request.
 
-The image listens with `/keywarden serve`. Migrations run on startup.
+Provision these variables once in your secret store. Generate a different value for every row. Keep the same values when restarting the project.
+
+| Variable | Generation |
+| --- | --- |
+| `KEYWARDEN_POSTGRES_PASSWORD` | `openssl rand -hex 32` |
+| `KEYWARDEN_DB_PASSWORD` | `openssl rand -hex 32` (hex is safe inside the DSN) |
+| `KEYWARDEN_VAULT_KEY` | `openssl rand -base64 32` |
+| `KEYWARDEN_ADMIN_TOKEN` | `openssl rand -hex 32` |
+| `KEYWARDEN_DASHBOARD_PASSWORD` | Unique operator password, 8 characters minimum |
+| `KEYWARDEN_SESSION_SECRET` | `openssl rand -hex 32` |
+
+With these values exported in your shell, run from the project root. The empty env file prevents accidental substitution from the local demo file.
+
+```bash
+stack=deploy/compose/docker-compose.selfhost.yml
+docker compose --env-file /dev/null -f "$stack" up --build -d --wait
+docker compose --env-file /dev/null -f "$stack" exec -T keywarden /keywarden ready
+docker compose --env-file /dev/null -f "$stack" exec -T keywarden /keywarden audit verify
+```
+
+Keep the default project name separate from any demo project. Use `KEYWARDEN_PROXY_PORT` and `KEYWARDEN_DASHBOARD_PORT` to change host ports. Register an agent and a dedicated least-privilege tool account. Apply rules before issuing a scoped task. Check both an allowed operation and an intentional denial. No rules means no access. The self-host smoke test uses temporary resources and synthetic inputs.
+
+### Operations and recovery
+
+- Run one proxy process per control database. Startup migrates the schema and expires unfinished work across all tenants. Drain the old process before starting a replacement. Check the upstream before retrying any interrupted write.
+- Check `/healthz` for process liveness and `/readyz` for database availability. Collect structured logs, monitor 5xx, 429 and pending approvals, and verify the per-org chain regularly. Keep known good chain heads separately.
+- For backups, use `umask 077` and `docker compose --env-file /dev/null -f "$stack" exec -T postgres pg_dump -U keywarden -Fc keywarden > control.dump`. Protect the dump and retain the matching vault key separately. Backup files contain sensitive metadata.
+- Rehearse restore on a **new, empty** private project. Start only Postgres with the original vault key available to the application. Import with `docker compose --env-file /dev/null -f "$stack" exec -T postgres pg_restore -U keywarden -d keywarden --no-owner --exit-on-error < control.dump`. Start the proxy and dashboard, check readiness, compare the chain and test one authorized read before routing traffic. An incorrect vault key stops startup when encrypted tools exist.
+- To roll back, stop writes, retain a recovery copy and restore the previous trusted build with its compatible database. Never delete the data volume as a deployment step. The init script runs once. Updating an environment variable alone cannot rotate an existing database role password.
+- For a shared control database use the standalone image with `KEYWARDEN_SINGLE_TENANT=0`. Issue a separate organization token per dashboard. Store the bootstrap token outside those dashboards. Issuing a replacement organization token leaves the original active.
 
 ## Releases
 
-CI and CD run only on a push to `main`. Connect Render, Railway, and Vercel to `main` and leave preview and pull-request deploys off.
+Only a push to `main` starts CI. The release workflow is called by CI after the Go, dashboard, image and journey checks pass. Connect Render, Railway, and Vercel to `main` and leave preview and pull-request deploys off.
 
 A `main` commit whose subject starts with `release: v` and a version (`release: v1.2.3`) builds the proxy for Linux and macOS (amd64 and arm64) and publishes a multi-arch image:
 

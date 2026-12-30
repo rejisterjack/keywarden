@@ -93,7 +93,14 @@ func newHarness(t *testing.T, demo, lock bool) *harness {
 			w.WriteHeader(http.StatusAccepted)
 			return
 		}
-		_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"lookup_order","description":"lookup","inputSchema":{"type":"object"}},{"name":"delete_catalog","description":"no","inputSchema":{"type":"object"}}],"content":[{"type":"text","text":"shipped"}],"protocolVersion":"2025-03-26","capabilities":{},"serverInfo":{"name":"fake","version":"0"}}}`))
+		var req struct {
+			ID json.RawMessage `json:"id"`
+		}
+		if err := json.Unmarshal(body, &req); err != nil {
+			http.Error(w, "invalid request", http.StatusBadRequest)
+			return
+		}
+		_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":` + string(req.ID) + `,"result":{"tools":[{"name":"lookup_order","description":"lookup","inputSchema":{"type":"object"}},{"name":"delete_catalog","description":"no","inputSchema":{"type":"object"}}],"content":[{"type":"text","text":"shipped"}],"protocolVersion":"2025-03-26","capabilities":{},"serverInfo":{"name":"fake","version":"0"}}}`))
 	}))
 	t.Cleanup(mcpSrv.Close)
 	hUp := &upstream.Dispatcher{
@@ -360,13 +367,39 @@ func TestSecretsStayWriteOnly(t *testing.T) {
 	}
 }
 
+func TestStoredCredentialsRequireMatchingKey(t *testing.T) {
+	h := newHarness(t, false, false)
+	ctx := context.Background()
+	if _, err := h.store.CreateTool(ctx, store.CreateToolInput{
+		ID: "accounting", Name: "Accounting", Kind: "postgres", Config: []byte(`{}`),
+		Secret: []byte(`{"dsn":"postgres://fixture@localhost/accounting"}`),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.store.CheckStoredSecrets(ctx); err != nil {
+		t.Fatal(err)
+	}
+	other, err := vault.New(bytes.Repeat([]byte{8}, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := store.Open(ctx, store.Options{DatabaseURL: h.dsn, Vault: other, SingleTenant: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	if err := reopened.CheckStoredSecrets(ctx); err == nil {
+		t.Fatal("accepted mismatched backup key")
+	}
+}
+
 func TestDemoLockAndFakeSecrets(t *testing.T) {
 	h := newHarness(t, true, true)
 	status := h.adminStatus(http.MethodPost, "/v1/agents", map[string]string{"id": "support", "name": "Support"})
 	if status != http.StatusForbidden {
 		t.Fatalf("demo lock status = %d", status)
 	}
-	if err := h.store.AssertDemoSecrets(context.Background()); err != nil {
+	if err := h.store.CheckStoredSecrets(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	_, err := h.store.CreateTool(context.Background(), store.CreateToolInput{

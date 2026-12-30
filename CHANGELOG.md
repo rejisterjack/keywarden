@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Recheck held calls at dispatch, scope audit and admin changes transactionally, and record tenant-specific outcomes.
+- Isolate upstream sessions and validate policy, tool credentials, HTTP requests and task scope more strictly.
+- Add explicit dashboard task scopes, one-time receipts, approval history, audit paging and filtering, plus JSON and Rego editing.
+- Separate local demo and private Compose stacks. Reject published demo keys outside the unlocked local demo and check restored credentials before serving.
+- Gate publication on PostgreSQL race tests, dashboard checks, both Compose trials, browser journeys, package verification and image availability.
+
+Review [deployment](docs/deploy.md) before upgrading. Existing registrations must meet the new validation rules. Explicit empty tool lists and fractional CLI durations are rejected. Omit the list only to grant unrestricted tool scope.
+
 ## 0.1.1
 
 - The release workflow publishes only the proxy binaries.

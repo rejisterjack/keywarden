@@ -2,6 +2,7 @@ package upstream
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"unicode/utf8"
@@ -10,21 +11,21 @@ import (
 	"github.com/rejisterjack/keywarden/internal/fail"
 	"github.com/rejisterjack/keywarden/internal/mcp"
 	"github.com/rejisterjack/keywarden/internal/policy"
-	"github.com/rejisterjack/keywarden/internal/redact"
 	"github.com/rejisterjack/keywarden/internal/secret"
 	"github.com/rejisterjack/keywarden/internal/store"
 )
 
 // Dispatcher forwards an already-authorized call to the upstream.
 type Dispatcher struct {
-	HTTP       *mcp.Client
-	Stdio      mcp.Stdio
-	Plain      PlainHTTP
-	AWS        AWSHTTP
-	GCP        GCPHTTP
-	Azure      AzureHTTP
-	Connect    func(ctx context.Context, dsn string) (*pgx.Conn, error)
-	AllowStdio bool
+	HTTP        *mcp.Client
+	defaultHTTP mcp.Client
+	Stdio       mcp.Stdio
+	Plain       PlainHTTP
+	AWS         AWSHTTP
+	GCP         GCPHTTP
+	Azure       AzureHTTP
+	Connect     func(ctx context.Context, dsn string) (*pgx.Conn, error)
+	AllowStdio  bool
 }
 
 // List returns upstream tool definitions.
@@ -41,7 +42,7 @@ func (d *Dispatcher) List(ctx context.Context, tool store.Tool, secretRaw []byte
 		if err != nil {
 			return nil, err
 		}
-		return d.http().List(ctx, cfg.URL, sec.Headers)
+		return d.http().List(mcpScope(ctx, tool), cfg.URL, sec.Headers)
 	case "mcp_stdio":
 		if !d.AllowStdio {
 			return nil, fail.New(400, "stdio tools are disabled")
@@ -77,11 +78,11 @@ func (d *Dispatcher) Call(ctx context.Context, tool store.Tool, secretRaw []byte
 		if err != nil {
 			return "", err
 		}
-		raw, err := d.http().Call(ctx, cfg.URL, sec.Headers, name, args)
+		raw, err := d.http().Call(mcpScope(ctx, tool), cfg.URL, sec.Headers, name, args)
 		if err != nil {
 			return "", err
 		}
-		return string(raw), nil
+		return mcpResult(raw)
 	case "mcp_stdio":
 		if !d.AllowStdio {
 			return "", fail.New(400, "stdio tools are disabled")
@@ -94,7 +95,7 @@ func (d *Dispatcher) Call(ctx context.Context, tool store.Tool, secretRaw []byte
 		if err != nil {
 			return "", err
 		}
-		return string(raw), nil
+		return mcpResult(raw)
 	case "http":
 		if name != "request" {
 			return "", fail.New(404, "unknown tool")
@@ -124,7 +125,23 @@ func (d *Dispatcher) http() *mcp.Client {
 	if d.HTTP != nil {
 		return d.HTTP
 	}
-	return &mcp.Client{}
+	return &d.defaultHTTP
+}
+
+func mcpScope(ctx context.Context, tool store.Tool) context.Context {
+	org, _ := store.OrgFrom(ctx)
+	return mcp.WithSessionScope(ctx, org.String()+"/"+tool.ID+"/"+hex.EncodeToString(tool.Nonce))
+}
+
+func mcpResult(raw json.RawMessage) (string, error) {
+	var result struct {
+		Content []json.RawMessage `json:"content"`
+		IsError bool              `json:"isError"`
+	}
+	if json.Unmarshal(raw, &result) != nil || result.IsError || result.Content == nil {
+		return "", fmt.Errorf("upstream tool failed")
+	}
+	return string(raw), nil
 }
 
 func (d *Dispatcher) query(ctx context.Context, tool store.Tool, secretRaw, args []byte) (string, error) {
@@ -153,7 +170,7 @@ func (d *Dispatcher) query(ctx context.Context, tool store.Tool, secretRaw, args
 	}
 	rows, err := conn.Query(ctx, sqlText)
 	if err != nil {
-		return "", fmt.Errorf("query failed: %s", redact.String(err.Error()))
+		return "", fmt.Errorf("query failed")
 	}
 	defer rows.Close()
 	fields := rows.FieldDescriptions()
@@ -190,7 +207,7 @@ func (d *Dispatcher) query(ctx context.Context, tool store.Tool, secretRaw, args
 		out = append(out, row)
 	}
 	if err := rows.Err(); err != nil {
-		return "", fmt.Errorf("query failed: %s", redact.String(err.Error()))
+		return "", fmt.Errorf("query failed")
 	}
 	tag := rows.CommandTag()
 	payload := map[string]any{
@@ -209,16 +226,14 @@ func (d *Dispatcher) query(ctx context.Context, tool store.Tool, secretRaw, args
 }
 
 func sqlArg(args []byte) (string, error) {
-	var body struct {
-		SQL string `json:"sql"`
-	}
-	if err := json.Unmarshal(args, &body); err != nil {
+	var body map[string]string
+	if err := json.Unmarshal(args, &body); err != nil || len(body) != 1 {
 		return "", fail.New(400, "arguments must be a JSON object")
 	}
-	if len(body.SQL) == 0 || len(body.SQL) > 10000 {
+	if len(body["sql"]) == 0 || len(body["sql"]) > 10000 {
 		return "", fail.New(400, "sql is required")
 	}
-	return body.SQL, nil
+	return body["sql"], nil
 }
 
 func jsonValue(v any) any {
