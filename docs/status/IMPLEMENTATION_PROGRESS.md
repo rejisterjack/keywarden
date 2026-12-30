@@ -31,3 +31,7 @@
 | K25 | Restore the dashboard deployment and verify the locked public demo | Open | Release verification · Public endpoints · OPS-02 |
 
 See [release verification](RELEASE_VERIFICATION.md) for commands and observed results.
+
+## Latest release evidence
+
+[Production readiness](PRODUCTION_READINESS.md) · [Feature matrix](FEATURE_TEST_MATRIX.md) · [Release checklist](RELEASE_CHECKLIST.md)

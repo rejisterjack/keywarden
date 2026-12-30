@@ -91,3 +91,7 @@ Read-only checks made on 30 December 2026. No hosted credentials or demo writes 
 - [ ] Verify the GitHub release assets, published checksums, anonymous registry pull, both Linux architectures and the executable and image version stamps.
 - [ ] Deploy the intended proxy and dashboard revisions with the documented isolated fictional data and fresh secrets. Verify the lock before using the public dashboard. Check login, secure cookies, blocked edits, a held call and the audit trail over HTTPS.
 - [ ] For a private production installation, validate the real TLS ingress, backup/restore and configured provider accounts within the operator’s environment.
+
+## Latest release evidence
+
+[Production readiness](PRODUCTION_READINESS.md) · [Feature matrix](FEATURE_TEST_MATRIX.md) · [Release checklist](RELEASE_CHECKLIST.md)

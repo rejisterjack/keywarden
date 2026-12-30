@@ -1,0 +1,210 @@
+{
+  "product": "keywarden",
+  "commit": "361725d13d1bccfa949f82e43195830d81faa21c",
+  "branch": "dev",
+  "date": "2026-12-30",
+  "mode": "all",
+  "platform": "macOS arm64",
+  "local_result": "passed",
+  "release_decision": "hold",
+  "public_probes": [
+    {
+      "url": "https://keywarden.rejisterjack.com/",
+      "utc": "2026-12-30T13:21:58+00:00",
+      "http": 402,
+      "curl_exit": 0,
+      "provider": [
+        "x-vercel-error: DEPLOYMENT_DISABLED"
+      ]
+    }
+  ],
+  "remaining": [
+    "The homepage returned HTTP 402 with DEPLOYMENT_DISABLED. Verify the project restriction with the hosting provider before promotion.",
+    "Confirm registry pulls and checksums on each target architecture, the API origin, locked demo, TLS, dashboard authentication and real configured secret-provider contracts.",
+    "Establish the coverage targets for the full product and its critical modules. Complete sustained load, supported-platform and recovery exercises on the release build.",
+    "Confirm CI and deployment provenance at the approved release revision."
+  ],
+  "steps": [
+    {
+      "name": "workflows",
+      "seconds": 0,
+      "exit_code": 0
+    },
+    {
+      "name": "ready",
+      "seconds": 0,
+      "exit_code": 0
+    },
+    {
+      "name": "modules",
+      "seconds": 3,
+      "exit_code": 0
+    },
+    {
+      "name": "tidy",
+      "seconds": 1,
+      "exit_code": 0
+    },
+    {
+      "name": "vet",
+      "seconds": 2,
+      "exit_code": 0
+    },
+    {
+      "name": "unit",
+      "seconds": 16,
+      "exit_code": 0
+    },
+    {
+      "name": "static",
+      "seconds": 3,
+      "exit_code": 0
+    },
+    {
+      "name": "race",
+      "seconds": 24,
+      "exit_code": 0
+    },
+    {
+      "name": "check-skips",
+      "seconds": 0,
+      "exit_code": 0
+    },
+    {
+      "name": "coverage",
+      "seconds": 1,
+      "exit_code": 0
+    },
+    {
+      "name": "binary",
+      "seconds": 4,
+      "exit_code": 0
+    },
+    {
+      "name": "install",
+      "seconds": 16,
+      "exit_code": 0
+    },
+    {
+      "name": "lint",
+      "seconds": 6,
+      "exit_code": 0
+    },
+    {
+      "name": "types",
+      "seconds": 6,
+      "exit_code": 0
+    },
+    {
+      "name": "dashboard",
+      "seconds": 0,
+      "exit_code": 0
+    },
+    {
+      "name": "production",
+      "seconds": 11,
+      "exit_code": 0
+    },
+    {
+      "name": "chromium",
+      "seconds": 2,
+      "exit_code": 0
+    },
+    {
+      "name": "demo",
+      "seconds": 18,
+      "exit_code": 0
+    },
+    {
+      "name": "quickstart",
+      "seconds": 1,
+      "exit_code": 0
+    },
+    {
+      "name": "repeat",
+      "seconds": 1,
+      "exit_code": 0
+    },
+    {
+      "name": "journeys",
+      "seconds": 22,
+      "exit_code": 0
+    },
+    {
+      "name": "selfhost",
+      "seconds": 29,
+      "exit_code": 0
+    },
+    {
+      "name": "advisory",
+      "seconds": 8,
+      "exit_code": 0
+    },
+    {
+      "name": "checksum",
+      "seconds": 0,
+      "exit_code": 0
+    },
+    {
+      "name": "benchmark",
+      "seconds": 6,
+      "exit_code": 0
+    }
+  ],
+  "step_seconds": 180,
+  "observations": "97 Go top-level tests passed under the race detector, with zero test skips. Five dashboard checks, seven production browser journeys, the private stack and two seeded quickstarts. An independent Sieve exercise verified the scoped order lookup, audit receipt and subsequent revocation.",
+  "test_counts": {
+    "go_top_level_pass_by_package": {
+      "github.com/rejisterjack/keywarden/internal/canonical": 2,
+      "github.com/rejisterjack/keywarden/cmd/keywarden": 5,
+      "github.com/rejisterjack/keywarden/internal/config": 7,
+      "github.com/rejisterjack/keywarden/internal/fail": 1,
+      "github.com/rejisterjack/keywarden/internal/limit": 2,
+      "github.com/rejisterjack/keywarden/internal/logging": 1,
+      "github.com/rejisterjack/keywarden/internal/httpapi": 24,
+      "github.com/rejisterjack/keywarden/internal/mcp": 6,
+      "github.com/rejisterjack/keywarden/internal/policy": 18,
+      "github.com/rejisterjack/keywarden/internal/proxy": 1,
+      "github.com/rejisterjack/keywarden/internal/redact": 4,
+      "github.com/rejisterjack/keywarden/internal/requestid": 1,
+      "github.com/rejisterjack/keywarden/internal/secret": 5,
+      "github.com/rejisterjack/keywarden/internal/slug": 1,
+      "github.com/rejisterjack/keywarden/internal/store": 1,
+      "github.com/rejisterjack/keywarden/internal/token": 1,
+      "github.com/rejisterjack/keywarden/internal/upstream": 15,
+      "github.com/rejisterjack/keywarden/internal/vault": 2
+    },
+    "go_pass_including_subtests": 114,
+    "go_skip": 0
+  },
+  "coverage_percent": {
+    "statements": 72.4,
+    "scope": "Go race profile across all selected packages using `-coverpkg=./...`. Separate subprocesses and browser runs do not contribute."
+  },
+  "performance_note": "",
+  "benchmark_samples_ns": {
+    "BenchmarkEvaluateRules": [
+      85.0,
+      68.68,
+      70.22
+    ],
+    "BenchmarkEvaluateRego": [
+      14756.0,
+      15310.0,
+      16672.0
+    ]
+  },
+  "artifact_sha256": {
+    "keywarden": "0fe48bda6b9acf8dda28260299bfdc92d99911ee32a3b6cff8f01004c72fcf80"
+  },
+  "features": {
+    "total": 66,
+    "by_review": {
+      "local_evidence": 59,
+      "external_required": 7
+    }
+  },
+  "task_count": 25,
+  "runner_result_sha256": "cbf076e93ce5a55fa480bc24d2ecb9b8bfdf51359fe89b0e6e1c54bee6e9fb20",
+  "other_changes_since_run": []
+}

@@ -1,0 +1,1440 @@
+[
+  {
+    "id": "keywarden-001",
+    "feature": "DATA-01 Postgres schema migrations",
+    "phase": "Phase 1 · Identity and storage",
+    "source": "docs/status/project-status.json#/0",
+    "source_doc": "SHIP_REPORT.md#L96",
+    "tasks": [],
+    "implementation": [
+      "internal/store/migrate.go"
+    ],
+    "verification": [
+      "internal/store/orgctx_test.go",
+      "scripts/verify-selfhost.py",
+      "internal/httpapi/flow_test.go"
+    ],
+    "status": "local_evidence"
+  },
+  {
+    "id": "keywarden-002",
+    "feature": "DATA-02 Organization scope and the default org",
+    "phase": "Phase 1 · Identity and storage",
+    "source": "docs/status/project-status.json#/1",
+    "source_doc": "SHIP_REPORT.md#L121",
+    "tasks": [
+      "K02"
+    ],
+    "implementation": [
+      "internal/store/orgctx.go",
+      "internal/store/orgs.go",
+      "internal/store/store.go",
+      "internal/httpapi/server.go"
+    ],
+    "verification": [
+      "internal/store/orgctx_test.go",
+      "scripts/verify-selfhost.py",
+      "internal/httpapi/flow_test.go"
+    ],
+    "status": "local_evidence"
+  },
+  {
+    "id": "keywarden-003",
+    "feature": "DATA-03 Demo seed",
+    "phase": "Phase 1 · Identity and storage",
+    "source": "docs/status/project-status.json#/2",
+    "source_doc": "SHIP_REPORT.md#L146",
+    "tasks": [
+      "K01"
+    ],
+    "implementation": [
+      "internal/seed/seed.go",
+      "cmd/keywarden/main.go",
+      "internal/config/config.go"
+    ],
+    "verification": [
+      "internal/store/orgctx_test.go",
+      "scripts/verify-selfhost.py",
+      "internal/httpapi/flow_test.go"
+    ],
+    "status": "local_evidence"
+  },
+  {
+    "id": "keywarden-004",
+    "feature": "VAULT-01 AES-GCM tool vault",
+    "phase": "Phase 1 · Identity and storage",
+    "source": "docs/status/project-status.json#/3",
+    "source_doc": "SHIP_REPORT.md#L168",
+    "tasks": [
+      "K03"
+    ],
+    "implementation": [
+      "internal/vault/vault.go",
+      "internal/store/store.go",
+      "cmd/keywarden/main.go"
+    ],
+    "verification": [
+      "internal/vault/vault_test.go",
+      "internal/secret/secret_test.go"
+    ],
+    "status": "local_evidence"
+  },
+  {
+    "id": "keywarden-005",
+    "feature": "VAULT-02 Tool secrets stay write-only",
+    "phase": "Phase 1 · Identity and storage",
+    "source": "docs/status/project-status.json#/4",
+    "source_doc": "SHIP_REPORT.md#L190",
+    "tasks": [
+      "K03"
+    ],
+    "implementation": [
+      "internal/store/store.go",
+      "cmd/keywarden/main.go"
+    ],
+    "verification": [
+      "internal/vault/vault_test.go",
+      "internal/secret/secret_test.go"
+    ],
+    "status": "local_evidence"
+  },
+  {
+    "id": "keywarden-006",
+    "feature": "AUTH-01 Process admin token and org admin token",
+    "phase": "Phase 1 · Identity and storage",
+    "source": "docs/status/project-status.json#/5",
+    "source_doc": "SHIP_REPORT.md#L587",
+    "tasks": [
+      "K02"
+    ],
+    "implementation": [
+      "internal/httpapi/server.go",
+      "internal/store/orgs.go",
+      "internal/store/orgctx.go",
+      "internal/store/store.go"
+    ],
+    "verification": [
+      "internal/token/token_test.go",
+      "internal/httpapi/flow_boundary_test.go"
+    ],
+    "status": "local_evidence"
+  },
+  {
+    "id": "keywarden-007",
+    "feature": "AUTH-02 Create organizations and org tokens",
+    "phase": "Phase 1 · Identity and storage",
+    "source": "docs/status/project-status.json#/6",
+    "source_doc": "SHIP_REPORT.md#L612",
+    "tasks": [
+      "K02"
+    ],
+    "implementation": [
+      "internal/store/orgs.go",
+      "internal/store/orgctx.go",
+      "internal/store/store.go",
+      "internal/httpapi/server.go"
+    ],
+    "verification": [
+      "internal/token/token_test.go",
+      "internal/httpapi/flow_boundary_test.go"
+    ],
+    "status": "local_evidence"
+  },
+  {
+    "id": "keywarden-008",
+    "feature": "AUTH-03 Cross-organization isolation",
+    "phase": "Phase 1 · Identity and storage",
+    "source": "docs/status/project-status.json#/7",
+    "source_doc": "SHIP_REPORT.md#L633",
+    "tasks": [
+      "K02"
+    ],
+    "implementation": [
+      "internal/store/calls.go",
+      "internal/store/orgs.go",
+      "internal/store/orgctx.go",
+      "internal/store/store.go",
+      "internal/httpapi/server.go"
+    ],
+    "verification": [
+      "internal/token/token_test.go",
+      "internal/httpapi/flow_boundary_test.go"
+    ],
+    "status": "local_evidence"
+  },
+  {
+    "id": "keywarden-009",
+    "feature": "AUTH-04 Task lifetime and revoke",
+    "phase": "Phase 1 · Identity and storage",
+    "source": "docs/status/project-status.json#/8",
+    "source_doc": "SHIP_REPORT.md#L657",
+    "tasks": [
+      "K04",
+      "K15"
+    ],
+    "implementation": [
+      "internal/store/store.go",
+      "internal/httpapi/server.go",
+      "dashboard/lib/session.ts",
+      "dashboard/lib/cookies.ts",
+      "dashboard/lib/api.ts",
+      "dashboard/lib/actions.ts"
+    ],
+    "verification": [
+      "internal/token/token_test.go",
+      "internal/httpapi/flow_boundary_test.go"
+    ],
+    "status": "local_evidence"
+  },
+  {
+    "id": "keywarden-010",
+    "feature": "API-01 Liveness and readiness",
+    "phase": "Phase 1 · Identity and storage",
+    "source": "docs/status/project-status.json#/9",
+    "source_doc": "SHIP_REPORT.md#L782",
+    "tasks": [
+      "K05"
+    ],
+    "implementation": [
+      "internal/httpapi/server.go",
+      "cmd/keywarden/main.go",
+      "cmd/keywarden/cli.go"
+    ],
+    "verification": [
+      "internal/httpapi/flow_boundary_test.go",
+      "internal/httpapi/governance_test.go"
+    ],
+    "status": "local_evidence"
+  },
+  {
+    "id": "keywarden-011",
+    "feature": "API-02 GET /v1/meta",
+    "phase": "Phase 1 · Identity and storage",
+    "source": "docs/status/project-status.json#/10",
+    "source_doc": "SHIP_REPORT.md#L804",
+    "tasks": [],
+    "implementation": [
+      "internal/httpapi/server.go",
+      "scripts/quickstart.py"
+    ],
+    "verification": [
+      "internal/httpapi/flow_boundary_test.go",
+      "internal/httpapi/governance_test.go"
+    ],
+    "status": "local_evidence"
+  },
+  {
+    "id": "keywarden-012",
+    "feature": "API-03 Agents",
+    "phase": "Phase 1 · Identity and storage",
+    "source": "docs/status/project-status.json#/11",
+    "source_doc": "SHIP_REPORT.md#L828",
+    "tasks": [],
+    "implementation": [
+      "internal/httpapi/server.go"
+    ],
+    "verification": [
+      "internal/httpapi/flow_boundary_test.go",
+      "internal/httpapi/governance_test.go"
+    ],
+    "status": "local_evidence"
+  },
+  {
+    "id": "keywarden-013",
+    "feature": "API-06 Tasks admin API",
+    "phase": "Phase 1 · Identity and storage",
+    "source": "docs/status/project-status.json#/12",
+    "source_doc": "SHIP_REPORT.md#L899",
+    "tasks": [
+      "K04"
+    ],
+    "implementation": [
+      "internal/httpapi/server.go",
+      "internal/store/store.go"
+    ],
+    "verification": [
+      "internal/httpapi/flow_boundary_test.go",
+      "internal/httpapi/governance_test.go"
+    ],
+    "status": "local_evidence"
+  },
+  {
+    "id": "keywarden-014",
+    "feature": "RATE-01 MCP rate limit",
+    "phase": "Phase 1 · Identity and storage",
+    "source": "docs/status/project-status.json#/13",
+    "source_doc": "SHIP_REPORT.md#L970",
+    "tasks": [
+      "K06"
+    ],
+    "implementation": [
+      "internal/limit/limit.go"
+    ],
+    "verification": [
+      "internal/limit/limit_test.go"
+    ],
+    "status": "local_evidence"
+  },
+  {
+    "id": "keywarden-015",
+    "feature": "CLI-01 serve and seed",
+    "phase": "Phase 1 · Identity and storage",
+    "source": "docs/status/project-status.json#/14",
+    "source_doc": "SHIP_REPORT.md#L991",
+    "tasks": [
+      "K01"
+    ],
+    "implementation": [
+      "cmd/keywarden/main.go",
+      "internal/config/config.go"
+    ],
+    "verification": [
+      "cmd/keywarden/cli_test.go"
+    ],
+    "status": "local_evidence"
+  },
+  {
+    "id": "keywarden-016",
+    "feature": "CLI-02 task, org, policy, audit, and version",
+    "phase": "Phase 1 · Identity and storage",
+    "source": "docs/status/project-status.json#/15",
+    "source_doc": "SHIP_REPORT.md#L1013",
+    "tasks": [
+      "K05"
+    ],
+    "implementation": [
+      "cmd/keywarden/cli.go",
+      "cmd/keywarden/main.go"
+    ],
+    "verification": [
+      "cmd/keywarden/cli_test.go"
+    ],
+    "status": "local_evidence"
+  },
+  {
+    "id": "keywarden-017",
+    "feature": "DEMO-01 Demo secret allow-list",
+    "phase": "Phase 1 · Identity and storage",
+    "source": "docs/status/project-status.json#/16",
+    "source_doc": "SHIP_REPORT.md#L1057",
+    "tasks": [
+      "K11"
+    ],
+    "implementation": [
+      "internal/secret/secret.go",
+      "internal/secret/aws.go",
+      "internal/secret/cloud.go"
+    ],
+    "verification": [
+      "internal/config/config_test.go",
+      "internal/httpapi/flow_test.go",
+      "scripts/quickstart.py"
+    ],
+    "status": "local_evidence"
+  },
+  {
+    "id": "keywarden-018",
+    "feature": "DEMO-02 Demo lock on mutations",
+    "phase": "Phase 1 · Identity and storage",
+    "source": "docs/status/project-status.json#/17",
+    "source_doc": "SHIP_REPORT.md#L1079",
+    "tasks": [
+      "K01",
+      "K20"
+    ],
+    "implementation": [
+      "internal/httpapi/server.go",
+      "internal/config/config.go",
+      "cmd/keywarden/main.go",
+      "scripts/quickstart.sh",
+      "scripts/quickstart.py"
+    ],
+    "verification": [
+      "internal/config/config_test.go",
+      "internal/httpapi/flow_test.go",
+      "scripts/quickstart.py"
+    ],
+    "status": "local_evidence"
+  },
+  {
+    "id": "keywarden-019",
+    "feature": "DEMO-03 Fixture MCP handler",
+    "phase": "Phase 1 · Identity and storage",
+    "source": "docs/status/project-status.json#/18",
+    "source_doc": "SHIP_REPORT.md#L1104",
+    "tasks": [],
+    "implementation": [
+      "internal/fixture/fixture.go",
+      "scripts/quickstart.py"
+    ],
+    "verification": [
+      "internal/config/config_test.go",
+      "internal/httpapi/flow_test.go",
+      "scripts/quickstart.py"
+    ],
+    "status": "local_evidence"
+  },
+  {
+    "id": "keywarden-020",
+    "feature": "SEC-03 Timeouts and shutdown",
+    "phase": "Phase 1 · Identity and storage",
+    "source": "docs/status/project-status.json#/19",
+    "source_doc": "SHIP_REPORT.md#L1162",
+    "tasks": [
+      "K01"
+    ],
+    "implementation": [
+      "cmd/keywarden/main.go",
+      "internal/config/config.go"
+    ],
+    "verification": [
+      "internal/config/config_test.go",
+      "internal/httpapi/flow_test.go",
+      "scripts/quickstart.py"
+    ],
+    "status": "local_evidence"
+  },
+  {
+    "id": "keywarden-021",
+    "feature": "CORE-01 Proxy pipeline",
+    "phase": "Phase 2 · Decisions and audit",
+    "source": "docs/status/project-status.json#/20",
+    "source_doc": "SHIP_REPORT.md#L215",
+    "tasks": [
+      "K09"
+    ],
+    "implementation": [
+      "internal/proxy/proxy.go",
+      "internal/store/calls.go",
+      "internal/approval/wait.go",
+      "internal/store/store.go"
+    ],
+    "verification": [
+      "scripts/verify-sieve.py",
+      "internal/policy/policy_test.go",
+      "internal/policy/rego_test.go",
+      "internal/httpapi/flow_test.go"
+    ],
+    "status": "local_evidence"
+  },
+  {
+    "id": "keywarden-022",
+    "feature": "CORE-02 JSON rules policy",
+    "phase": "Phase 2 · Decisions and audit",
+    "source": "docs/status/project-status.json#/21",
+    "source_doc": "SHIP_REPORT.md#L240",
+    "tasks": [
+      "K07"
+    ],
+    "implementation": [
+      "internal/policy/policy.go",
+      "internal/policy/rego.go",
+      "internal/policy/sql.go"
+    ],
+    "verification": [
+      "scripts/verify-sieve.py",
+      "internal/policy/policy_test.go",
+      "internal/policy/rego_test.go",
+      "internal/httpapi/flow_test.go"
+    ],
+    "status": "local_evidence"
+  },
+  {
+    "id": "keywarden-023",
+    "feature": "CORE-03 Rego policy engine",
+    "phase": "Phase 2 · Decisions and audit",
+    "source": "docs/status/project-status.json#/22",
+    "source_doc": "SHIP_REPORT.md#L263",
+    "tasks": [
+      "K07"
+    ],
+    "implementation": [
+      "internal/policy/rego.go",
+      "internal/policy/policy.go",
+      "internal/policy/sql.go"
+    ],
+    "verification": [
+      "scripts/verify-sieve.py",
+      "internal/policy/policy_test.go",
+      "internal/policy/rego_test.go",
+      "internal/httpapi/flow_test.go"
+    ],
+    "status": "local_evidence"
+  },
+  {
+    "id": "keywarden-024",
+    "feature": "CORE-04 SQL classifier",
+    "phase": "Phase 2 · Decisions and audit",
+    "source": "docs/status/project-status.json#/23",
+    "source_doc": "SHIP_REPORT.md#L285",
+    "tasks": [
+      "K07"
+    ],
+    "implementation": [
+      "internal/policy/sql.go",
+      "internal/policy/policy.go",
+      "internal/policy/rego.go"
+    ],
+    "verification": [
+      "scripts/verify-sieve.py",
+      "internal/policy/policy_test.go",
+      "internal/policy/rego_test.go",
+      "internal/httpapi/flow_test.go"
+    ],
+    "status": "local_evidence"
+  },
+  {
+    "id": "keywarden-025",
+    "feature": "CORE-05 tools/list visibility",
+    "phase": "Phase 2 · Decisions and audit",
+    "source": "docs/status/project-status.json#/24",
+    "source_doc": "SHIP_REPORT.md#L306",
+    "tasks": [
+      "K07"
+    ],
+    "implementation": [
+      "internal/proxy/proxy.go",
+      "internal/policy/policy.go",
+      "internal/policy/rego.go",
+      "internal/policy/sql.go"
+    ],
+    "verification": [
+      "scripts/verify-sieve.py",
+      "internal/policy/policy_test.go",
+      "internal/policy/rego_test.go",
+      "internal/httpapi/flow_test.go"
+    ],
+    "status": "local_evidence"
+  },
+  {
+    "id": "keywarden-026",
+    "feature": "APPROVE-01 Approval wait and decision",
+    "phase": "Phase 2 · Decisions and audit",
+    "source": "docs/status/project-status.json#/25",
+    "source_doc": "SHIP_REPORT.md#L679",
+    "tasks": [
+      "K09"
+    ],
+    "implementation": [
+      "internal/approval/wait.go",
+      "internal/store/calls.go",
+      "internal/proxy/proxy.go",
+      "internal/store/store.go"
+    ],
+    "verification": [
+      "internal/httpapi/flow_boundary_test.go",
+      "internal/httpapi/governance_test.go",
+      "internal/httpapi/flow_test.go"
+    ],
+    "status": "local_evidence"
+  },
+  {
+    "id": "keywarden-027",
+    "feature": "APPROVE-02 Approval bound to the argument hash",
+    "phase": "Phase 2 · Decisions and audit",
+    "source": "docs/status/project-status.json#/26",
+    "source_doc": "SHIP_REPORT.md#L701",
+    "tasks": [
+      "K09"
+    ],
+    "implementation": [
+      "internal/store/calls.go",
+      "internal/approval/wait.go",
+      "internal/proxy/proxy.go",
+      "internal/store/store.go"
+    ],
+    "verification": [
+      "internal/httpapi/flow_boundary_test.go",
+      "internal/httpapi/governance_test.go",
+      "internal/httpapi/flow_test.go"
+    ],
+    "status": "local_evidence"
+  },
+  {
+    "id": "keywarden-028",
+    "feature": "APPROVE-03 Timeout and restart do not forward",
+    "phase": "Phase 2 · Decisions and audit",
+    "source": "docs/status/project-status.json#/27",
+    "source_doc": "SHIP_REPORT.md#L720",
+    "tasks": [
+      "K09"
+    ],
+    "implementation": [
+      "internal/store/calls.go",
+      "internal/approval/wait.go",
+      "internal/proxy/proxy.go",
+      "internal/store/store.go"
+    ],
+    "verification": [
+      "internal/httpapi/flow_boundary_test.go",
+      "internal/httpapi/governance_test.go",
+      "internal/httpapi/flow_test.go"
+    ],
+    "status": "local_evidence"
+  },
+  {
+    "id": "keywarden-029",
+    "feature": "AUDIT-01 Per-organization hash chain",
+    "phase": "Phase 2 · Decisions and audit",
+    "source": "docs/status/project-status.json#/28",
+    "source_doc": "SHIP_REPORT.md#L740",
+    "tasks": [
+      "K02",
+      "K08"
+    ],
+    "implementation": [
+      "internal/store/audit.go",
+      "internal/store/orgs.go",
+      "internal/store/orgctx.go",
+      "internal/store/store.go",
+      "internal/httpapi/server.go",
+      "internal/redact/redact.go"
+    ],
+    "verification": [
+      "internal/httpapi/flow_boundary_test.go",
+      "internal/httpapi/governance_test.go",
+      "internal/httpapi/flow_test.go"
+    ],
+    "status": "local_evidence"
+  },
+  {
+    "id": "keywarden-030",
+    "feature": "AUDIT-02 Audit verify",
+    "phase": "Phase 2 · Decisions and audit",
+    "source": "docs/status/project-status.json#/29",
+    "source_doc": "SHIP_REPORT.md#L761",
+    "tasks": [
+      "K10"
+    ],
+    "implementation": [
+      "cmd/keywarden/cli.go",
+      "internal/store/audit.go",
+      "internal/store/types.go",
+      "internal/httpapi/server.go"
+    ],
+    "verification": [
+      "internal/httpapi/flow_boundary_test.go",
+      "internal/httpapi/governance_test.go",
+      "internal/httpapi/flow_test.go"
+    ],
+    "status": "local_evidence"
+  },
+  {
+    "id": "keywarden-031",
+    "feature": "API-05 Policies",
+    "phase": "Phase 2 · Decisions and audit",
+    "source": "docs/status/project-status.json#/30",
+    "source_doc": "SHIP_REPORT.md#L878",
+    "tasks": [
+      "K16"
+    ],
+    "implementation": [
+      "internal/httpapi/server.go",
+      "dashboard/app/(console)/error.tsx",
+      "dashboard/app/(console)/layout.tsx",
+      "dashboard/app/(console)/agents/page.tsx",
+      "dashboard/app/(console)/tools/page.tsx",
+      "dashboard/app/(console)/audit/page.tsx"
+    ],
+    "verification": [
+      "internal/httpapi/flow_boundary_test.go",
+      "internal/httpapi/governance_test.go",
+      "internal/httpapi/flow_test.go"
+    ],
+    "status": "local_evidence"
+  },
+  {
+    "id": "keywarden-032",
+    "feature": "API-07 Approvals admin API",
+    "phase": "Phase 2 · Decisions and audit",
+    "source": "docs/status/project-status.json#/31",
+    "source_doc": "SHIP_REPORT.md#L924",
+    "tasks": [
+      "K09",
+      "K16"
+    ],
+    "implementation": [
+      "internal/httpapi/server.go",
+      "internal/store/calls.go",
+      "internal/approval/wait.go",
+      "internal/proxy/proxy.go",
+      "internal/store/store.go",
+      "dashboard/app/(console)/error.tsx"
+    ],
+    "verification": [
+      "internal/httpapi/flow_boundary_test.go",
+      "internal/httpapi/governance_test.go",
+      "internal/httpapi/flow_test.go"
+    ],
+    "status": "local_evidence"
+  },
+  {
+    "id": "keywarden-033",
+    "feature": "API-08 Audit list",
+    "phase": "Phase 2 · Decisions and audit",
+    "source": "docs/status/project-status.json#/32",
+    "source_doc": "SHIP_REPORT.md#L945",
+    "tasks": [
+      "K10",
+      "K16"
+    ],
+    "implementation": [
+      "internal/store/audit.go",
+      "internal/store/types.go",
+      "internal/httpapi/server.go",
+      "dashboard/app/(console)/error.tsx",
+      "dashboard/app/(console)/layout.tsx",
+      "dashboard/app/(console)/agents/page.tsx"
+    ],
+    "verification": [
+      "internal/httpapi/flow_boundary_test.go",
+      "internal/httpapi/governance_test.go",
+      "internal/httpapi/flow_test.go"
+    ],
+    "status": "local_evidence"
+  },
+  {
+    "id": "keywarden-034",
+    "feature": "SEC-01 Secret redaction",
+    "phase": "Phase 2 · Decisions and audit",
+    "source": "docs/status/project-status.json#/33",
+    "source_doc": "SHIP_REPORT.md#L1123",
+    "tasks": [
+      "K08"
+    ],
+    "implementation": [
+      "internal/redact/redact.go",
+      "internal/httpapi/server.go",
+      "internal/store/calls.go",
+      "internal/store/audit.go"
+    ],
+    "verification": [
+      "internal/redact/redact_test.go",
+      "internal/logging/logging_test.go"
+    ],
+    "status": "local_evidence"
+  },
+  {
+    "id": "keywarden-035",
+    "feature": "MCP-01 POST /mcp JSON-RPC",
+    "phase": "Phase 3 · Tools and transport",
+    "source": "docs/status/project-status.json#/34",
+    "source_doc": "SHIP_REPORT.md#L328",
+    "tasks": [
+      "K12"
+    ],
+    "implementation": [
+      "internal/proxy/proxy.go",
+      "internal/mcp/rpc.go",
+      "internal/mcp/client.go",
+      "internal/mcp/stdio.go",
+      "internal/upstream/upstream.go"
+    ],
+    "verification": [
+      "internal/proxy/proxy_test.go",
+      "internal/mcp/client_test.go",
+      "internal/mcp/stdio_test.go",
+      "internal/httpapi/flow_boundary_test.go"
+    ],
+    "status": "local_evidence"
+  },
+  {
+    "id": "keywarden-036",
+    "feature": "MCP-02 GET and DELETE /mcp",
+    "phase": "Phase 3 · Tools and transport",
+    "source": "docs/status/project-status.json#/35",
+    "source_doc": "SHIP_REPORT.md#L353",
+    "tasks": [],
+    "implementation": [
+      "internal/proxy/proxy.go"
+    ],
+    "verification": [
+      "internal/proxy/proxy_test.go",
+      "internal/mcp/client_test.go",
+      "internal/mcp/stdio_test.go",
+      "internal/httpapi/flow_boundary_test.go"
+    ],
+    "status": "local_evidence"
+  },
+  {
+    "id": "keywarden-037",
+    "feature": "MCP-03 Task token authentication",
+    "phase": "Phase 3 · Tools and transport",
+    "source": "docs/status/project-status.json#/36",
+    "source_doc": "SHIP_REPORT.md#L374",
+    "tasks": [],
+    "implementation": [
+      "internal/store/store.go"
+    ],
+    "verification": [
+      "internal/proxy/proxy_test.go",
+      "internal/mcp/client_test.go",
+      "internal/mcp/stdio_test.go",
+      "internal/httpapi/flow_boundary_test.go"
+    ],
+    "status": "local_evidence"
+  },
+  {
+    "id": "keywarden-038",
+    "feature": "MCP-04 toolId__toolName calls",
+    "phase": "Phase 3 · Tools and transport",
+    "source": "docs/status/project-status.json#/37",
+    "source_doc": "SHIP_REPORT.md#L399",
+    "tasks": [
+      "K12"
+    ],
+    "implementation": [
+      "internal/proxy/proxy.go",
+      "scripts/quickstart.py",
+      "internal/mcp/client.go",
+      "internal/mcp/stdio.go",
+      "internal/upstream/upstream.go"
+    ],
+    "verification": [
+      "internal/proxy/proxy_test.go",
+      "internal/mcp/client_test.go",
+      "internal/mcp/stdio_test.go",
+      "internal/httpapi/flow_boundary_test.go"
+    ],
+    "status": "local_evidence"
+  },
+  {
+    "id": "keywarden-039",
+    "feature": "TOOL-01 Postgres tool",
+    "phase": "Phase 3 · Tools and transport",
+    "source": "docs/status/project-status.json#/38",
+    "source_doc": "SHIP_REPORT.md#L421",
+    "tasks": [],
+    "implementation": [
+      "internal/upstream/upstream.go"
+    ],
+    "verification": [
+      "internal/upstream/awshttp_test.go",
+      "internal/upstream/cloudhttp_test.go",
+      "internal/upstream/dispatcher_test.go",
+      "internal/upstream/httpproxy_test.go",
+      "internal/httpapi/flow_test.go",
+      "scripts/verify-selfhost.py"
+    ],
+    "status": "local_evidence"
+  },
+  {
+    "id": "keywarden-040",
+    "feature": "TOOL-02 mcp_http upstream",
+    "phase": "Phase 3 · Tools and transport",
+    "source": "docs/status/project-status.json#/39",
+    "source_doc": "SHIP_REPORT.md#L443",
+    "tasks": [
+      "K12"
+    ],
+    "implementation": [
+      "internal/mcp/client.go",
+      "internal/mcp/stdio.go",
+      "internal/upstream/upstream.go",
+      "internal/proxy/proxy.go"
+    ],
+    "verification": [
+      "internal/upstream/awshttp_test.go",
+      "internal/upstream/cloudhttp_test.go",
+      "internal/upstream/dispatcher_test.go",
+      "internal/upstream/httpproxy_test.go",
+      "internal/httpapi/flow_test.go",
+      "scripts/verify-selfhost.py"
+    ],
+    "status": "local_evidence"
+  },
+  {
+    "id": "keywarden-041",
+    "feature": "TOOL-03 mcp_stdio",
+    "phase": "Phase 3 · Tools and transport",
+    "source": "docs/status/project-status.json#/40",
+    "source_doc": "SHIP_REPORT.md#L468",
+    "tasks": [
+      "K12"
+    ],
+    "implementation": [
+      "internal/mcp/stdio.go",
+      "internal/mcp/client.go",
+      "internal/upstream/upstream.go",
+      "internal/proxy/proxy.go"
+    ],
+    "verification": [
+      "internal/upstream/awshttp_test.go",
+      "internal/upstream/cloudhttp_test.go",
+      "internal/upstream/dispatcher_test.go",
+      "internal/upstream/httpproxy_test.go",
+      "internal/httpapi/flow_test.go",
+      "scripts/verify-selfhost.py"
+    ],
+    "status": "local_evidence"
+  },
+  {
+    "id": "keywarden-042",
+    "feature": "TOOL-04 http tool",
+    "phase": "Phase 3 · Tools and transport",
+    "source": "docs/status/project-status.json#/41",
+    "source_doc": "SHIP_REPORT.md#L490",
+    "tasks": [
+      "K11",
+      "K13"
+    ],
+    "implementation": [
+      "internal/upstream/httpproxy.go",
+      "internal/secret/secret.go",
+      "internal/secret/aws.go",
+      "internal/secret/cloud.go",
+      "internal/upstream/awshttp.go"
+    ],
+    "verification": [
+      "internal/upstream/awshttp_test.go",
+      "internal/upstream/cloudhttp_test.go",
+      "internal/upstream/dispatcher_test.go",
+      "internal/upstream/httpproxy_test.go",
+      "internal/httpapi/flow_test.go",
+      "scripts/verify-selfhost.py"
+    ],
+    "status": "local_evidence"
+  },
+  {
+    "id": "keywarden-043",
+    "feature": "TOOL-05 aws_http SigV4",
+    "phase": "Phase 3 · Tools and transport",
+    "source": "docs/status/project-status.json#/42",
+    "source_doc": "SHIP_REPORT.md#L515",
+    "tasks": [
+      "K11",
+      "K13"
+    ],
+    "implementation": [
+      "internal/upstream/awshttp.go",
+      "internal/secret/secret.go",
+      "internal/secret/aws.go",
+      "internal/secret/cloud.go",
+      "internal/upstream/httpproxy.go"
+    ],
+    "verification": [
+      "internal/upstream/awshttp_test.go",
+      "internal/upstream/cloudhttp_test.go",
+      "internal/upstream/dispatcher_test.go",
+      "internal/upstream/httpproxy_test.go",
+      "internal/httpapi/flow_test.go",
+      "scripts/verify-selfhost.py"
+    ],
+    "status": "external_required"
+  },
+  {
+    "id": "keywarden-044",
+    "feature": "TOOL-06 gcp_http bearer helper",
+    "phase": "Phase 3 · Tools and transport",
+    "source": "docs/status/project-status.json#/43",
+    "source_doc": "SHIP_REPORT.md#L537",
+    "tasks": [
+      "K11",
+      "K13"
+    ],
+    "implementation": [
+      "internal/upstream/cloudhttp.go",
+      "internal/secret/secret.go",
+      "internal/secret/aws.go",
+      "internal/secret/cloud.go",
+      "internal/upstream/httpproxy.go",
+      "internal/upstream/awshttp.go"
+    ],
+    "verification": [
+      "internal/upstream/awshttp_test.go",
+      "internal/upstream/cloudhttp_test.go",
+      "internal/upstream/dispatcher_test.go",
+      "internal/upstream/httpproxy_test.go",
+      "internal/httpapi/flow_test.go",
+      "scripts/verify-selfhost.py"
+    ],
+    "status": "external_required"
+  },
+  {
+    "id": "keywarden-045",
+    "feature": "TOOL-07 azure_http bearer helper",
+    "phase": "Phase 3 · Tools and transport",
+    "source": "docs/status/project-status.json#/44",
+    "source_doc": "SHIP_REPORT.md#L562",
+    "tasks": [
+      "K11",
+      "K13"
+    ],
+    "implementation": [
+      "internal/upstream/cloudhttp.go",
+      "internal/secret/secret.go",
+      "internal/secret/aws.go",
+      "internal/secret/cloud.go",
+      "internal/upstream/httpproxy.go",
+      "internal/upstream/awshttp.go"
+    ],
+    "verification": [
+      "internal/upstream/awshttp_test.go",
+      "internal/upstream/cloudhttp_test.go",
+      "internal/upstream/dispatcher_test.go",
+      "internal/upstream/httpproxy_test.go",
+      "internal/httpapi/flow_test.go",
+      "scripts/verify-selfhost.py"
+    ],
+    "status": "external_required"
+  },
+  {
+    "id": "keywarden-046",
+    "feature": "API-04 Tools",
+    "phase": "Phase 3 · Tools and transport",
+    "source": "docs/status/project-status.json#/45",
+    "source_doc": "SHIP_REPORT.md#L853",
+    "tasks": [
+      "K11"
+    ],
+    "implementation": [
+      "internal/httpapi/server.go",
+      "internal/secret/secret.go",
+      "internal/secret/aws.go",
+      "internal/secret/cloud.go"
+    ],
+    "verification": [
+      "internal/upstream/awshttp_test.go",
+      "internal/upstream/cloudhttp_test.go",
+      "internal/upstream/dispatcher_test.go",
+      "internal/upstream/httpproxy_test.go",
+      "internal/httpapi/flow_test.go",
+      "scripts/verify-selfhost.py"
+    ],
+    "status": "local_evidence"
+  },
+  {
+    "id": "keywarden-047",
+    "feature": "SEC-02 MCP body size limit",
+    "phase": "Phase 3 · Tools and transport",
+    "source": "docs/status/project-status.json#/46",
+    "source_doc": "SHIP_REPORT.md#L1142",
+    "tasks": [],
+    "implementation": [
+      "internal/proxy/proxy.go"
+    ],
+    "verification": [
+      "internal/proxy/proxy_test.go",
+      "internal/mcp/client_test.go",
+      "internal/mcp/stdio_test.go",
+      "internal/httpapi/flow_boundary_test.go"
+    ],
+    "status": "local_evidence"
+  },
+  {
+    "id": "keywarden-048",
+    "feature": "DASH-01 Dashboard password session",
+    "phase": "Phase 4 · Operator experience",
+    "source": "docs/status/project-status.json#/47",
+    "source_doc": "SHIP_REPORT.md#L1182",
+    "tasks": [
+      "K15"
+    ],
+    "implementation": [
+      "dashboard/lib/session.ts",
+      "dashboard/lib/cookies.ts",
+      "dashboard/lib/api.ts",
+      "dashboard/lib/actions.ts",
+      "dashboard/app/(console)/tasks/page.tsx",
+      "dashboard/components/task-issuer.tsx"
+    ],
+    "verification": [
+      "dashboard/e2e/console.spec.ts",
+      "dashboard/tests/forms.test.mjs"
+    ],
+    "status": "local_evidence"
+  },
+  {
+    "id": "keywarden-049",
+    "feature": "DASH-02 Operator console",
+    "phase": "Phase 4 · Operator experience",
+    "source": "docs/status/project-status.json#/48",
+    "source_doc": "SHIP_REPORT.md#L1211",
+    "tasks": [
+      "K16"
+    ],
+    "implementation": [
+      "dashboard/components/task-issuer.tsx",
+      "dashboard/app/(console)/error.tsx",
+      "dashboard/app/(console)/layout.tsx",
+      "dashboard/app/(console)/agents/page.tsx",
+      "dashboard/app/(console)/tools/page.tsx",
+      "dashboard/app/(console)/audit/page.tsx"
+    ],
+    "verification": [
+      "dashboard/e2e/console.spec.ts",
+      "dashboard/tests/forms.test.mjs"
+    ],
+    "status": "local_evidence"
+  },
+  {
+    "id": "keywarden-050",
+    "feature": "DASH-03 Marketing landing",
+    "phase": "Phase 4 · Operator experience",
+    "source": "docs/status/project-status.json#/49",
+    "source_doc": "SHIP_REPORT.md#L1240",
+    "tasks": [
+      "K17"
+    ],
+    "implementation": [
+      "dashboard/app/page.tsx",
+      "dashboard/app/layout.tsx",
+      "dashboard/app/globals.css",
+      "dashboard/components/landing/ArchitectureDiagram.tsx",
+      "dashboard/components/landing/AuditLedgerExplorer.tsx",
+      "dashboard/components/landing/ComparisonTable.tsx"
+    ],
+    "verification": [
+      "dashboard/e2e/console.spec.ts",
+      "dashboard/tests/forms.test.mjs"
+    ],
+    "status": "local_evidence"
+  },
+  {
+    "id": "keywarden-051",
+    "feature": "DASH-04 Proxy unreachable",
+    "phase": "Phase 4 · Operator experience",
+    "source": "docs/status/project-status.json#/50",
+    "source_doc": "SHIP_REPORT.md#L1268",
+    "tasks": [
+      "K15"
+    ],
+    "implementation": [
+      "dashboard/components/proxy-down.tsx",
+      "dashboard/lib/session.ts",
+      "dashboard/lib/cookies.ts",
+      "dashboard/lib/api.ts",
+      "dashboard/lib/actions.ts",
+      "dashboard/app/(console)/tasks/page.tsx"
+    ],
+    "verification": [
+      "dashboard/e2e/console.spec.ts",
+      "dashboard/tests/forms.test.mjs"
+    ],
+    "status": "local_evidence"
+  },
+  {
+    "id": "keywarden-052",
+    "feature": "DASH-05 Dashboard production build",
+    "phase": "Phase 4 · Operator experience",
+    "source": "docs/status/project-status.json#/51",
+    "source_doc": "SHIP_REPORT.md#L1291",
+    "tasks": [
+      "K14"
+    ],
+    "implementation": [
+      "dashboard/package.json",
+      "dashboard/Dockerfile",
+      "dashboard/package-lock.json",
+      "dashboard/eslint.config.mjs",
+      "dashboard/.dockerignore",
+      "dashboard/lib/forms.ts"
+    ],
+    "verification": [
+      "dashboard/e2e/console.spec.ts",
+      "dashboard/tests/forms.test.mjs"
+    ],
+    "status": "local_evidence"
+  },
+  {
+    "id": "keywarden-053",
+    "feature": "DASH-06 Custom not-found page",
+    "phase": "Phase 4 · Operator experience",
+    "source": "docs/status/project-status.json#/52",
+    "source_doc": "SHIP_REPORT.md#L1311",
+    "tasks": [
+      "K17"
+    ],
+    "implementation": [
+      "dashboard/app/not-found.tsx",
+      "dashboard/app/page.tsx",
+      "dashboard/app/layout.tsx",
+      "dashboard/app/globals.css",
+      "dashboard/components/landing/ArchitectureDiagram.tsx",
+      "dashboard/components/landing/AuditLedgerExplorer.tsx"
+    ],
+    "verification": [
+      "dashboard/e2e/console.spec.ts",
+      "dashboard/tests/forms.test.mjs"
+    ],
+    "status": "local_evidence"
+  },
+  {
+    "id": "keywarden-054",
+    "feature": "E2E-01 Playwright console journey",
+    "phase": "Phase 4 · Operator experience",
+    "source": "docs/status/project-status.json#/53",
+    "source_doc": "SHIP_REPORT.md#L1338",
+    "tasks": [
+      "K18"
+    ],
+    "implementation": [
+      "dashboard/app/login/page.tsx",
+      "dashboard/app/(console)/agents/page.tsx"
+    ],
+    "verification": [
+      "dashboard/e2e/console.spec.ts",
+      "dashboard/tests/forms.test.mjs"
+    ],
+    "status": "local_evidence"
+  },
+  {
+    "id": "keywarden-055",
+    "feature": "GAP-01 Root dashboard error page",
+    "phase": "Phase 4 · Operator experience",
+    "source": "docs/status/project-status.json#/54",
+    "source_doc": "SHIP_REPORT.md#L1493",
+    "tasks": [
+      "K17"
+    ],
+    "implementation": [
+      "dashboard/app/error.tsx",
+      "dashboard/app/page.tsx",
+      "dashboard/app/layout.tsx",
+      "dashboard/app/globals.css",
+      "dashboard/components/landing/ArchitectureDiagram.tsx",
+      "dashboard/components/landing/AuditLedgerExplorer.tsx"
+    ],
+    "verification": [
+      "dashboard/e2e/console.spec.ts",
+      "dashboard/tests/forms.test.mjs"
+    ],
+    "status": "local_evidence"
+  },
+  {
+    "id": "keywarden-056",
+    "feature": "CLI-03 quickstart script",
+    "phase": "Final phase · Delivery",
+    "source": "docs/status/project-status.json#/55",
+    "source_doc": "SHIP_REPORT.md#L1036",
+    "tasks": [
+      "K20"
+    ],
+    "implementation": [
+      "scripts/quickstart.py",
+      "scripts/quickstart.sh"
+    ],
+    "verification": [
+      "scripts/quickstart.py",
+      "scripts/verify-selfhost.py"
+    ],
+    "status": "local_evidence"
+  },
+  {
+    "id": "keywarden-057",
+    "feature": "E2E-02 CI compose journey",
+    "phase": "Final phase · Delivery",
+    "source": "docs/status/project-status.json#/56",
+    "source_doc": "SHIP_REPORT.md#L1357",
+    "tasks": [
+      "K20"
+    ],
+    "implementation": [
+      ".github/workflows/ci.yml",
+      "scripts/quickstart.py",
+      "scripts/quickstart.sh"
+    ],
+    "verification": [
+      "scripts/quickstart.py",
+      "scripts/verify-selfhost.py"
+    ],
+    "status": "local_evidence"
+  },
+  {
+    "id": "keywarden-058",
+    "feature": "DEVOPS-01 GitHub Actions CI",
+    "phase": "Final phase · Delivery",
+    "source": "docs/status/project-status.json#/57",
+    "source_doc": "SHIP_REPORT.md#L1376",
+    "tasks": [
+      "K22",
+      "K24"
+    ],
+    "implementation": [
+      ".github/workflows/ci.yml",
+      "go.mod",
+      "go.sum",
+      ".github/workflows/release.yml",
+      "docs/deploy.md"
+    ],
+    "verification": [
+      "scripts/verify-release.sh"
+    ],
+    "status": "external_required"
+  },
+  {
+    "id": "keywarden-059",
+    "feature": "DEVOPS-02 Proxy Docker image",
+    "phase": "Final phase · Delivery",
+    "source": "docs/status/project-status.json#/58",
+    "source_doc": "SHIP_REPORT.md#L1395",
+    "tasks": [
+      "K19"
+    ],
+    "implementation": [
+      "deploy/Dockerfile",
+      "deploy/compose/docker-compose.yml",
+      "deploy/compose/docker-compose.selfhost.yml",
+      "deploy/compose/init-selfhost.sql",
+      "deploy/compose/docker-compose.local.yml",
+      "railway.toml"
+    ],
+    "verification": [
+      "scripts/quickstart.py",
+      "scripts/verify-selfhost.py"
+    ],
+    "status": "local_evidence"
+  },
+  {
+    "id": "keywarden-060",
+    "feature": "DEVOPS-03 Docker Compose demo",
+    "phase": "Final phase · Delivery",
+    "source": "docs/status/project-status.json#/59",
+    "source_doc": "SHIP_REPORT.md#L1414",
+    "tasks": [
+      "K19"
+    ],
+    "implementation": [
+      "deploy/compose/docker-compose.yml",
+      "deploy/compose/docker-compose.local.yml",
+      "deploy/Dockerfile",
+      "deploy/compose/docker-compose.selfhost.yml",
+      "deploy/compose/init-selfhost.sql",
+      "railway.toml"
+    ],
+    "verification": [
+      "scripts/quickstart.py",
+      "scripts/verify-selfhost.py"
+    ],
+    "status": "local_evidence"
+  },
+  {
+    "id": "keywarden-061",
+    "feature": "DEVOPS-04 Release workflow",
+    "phase": "Final phase · Delivery",
+    "source": "docs/status/project-status.json#/60",
+    "source_doc": "SHIP_REPORT.md#L1434",
+    "tasks": [
+      "K22",
+      "K23",
+      "K24"
+    ],
+    "implementation": [
+      ".github/workflows/ci.yml",
+      ".github/workflows/release.yml",
+      "go.mod",
+      "go.sum",
+      "README.md",
+      "CHANGELOG.md"
+    ],
+    "verification": [
+      "scripts/verify-release.sh"
+    ],
+    "status": "external_required"
+  },
+  {
+    "id": "keywarden-062",
+    "feature": "DEVOPS-05 Railway config",
+    "phase": "Final phase · Delivery",
+    "source": "docs/status/project-status.json#/61",
+    "source_doc": "SHIP_REPORT.md#L1454",
+    "tasks": [
+      "K19"
+    ],
+    "implementation": [
+      "railway.toml",
+      "deploy/Dockerfile",
+      "deploy/compose/docker-compose.yml",
+      "deploy/compose/docker-compose.selfhost.yml",
+      "deploy/compose/init-selfhost.sql",
+      "deploy/compose/docker-compose.local.yml"
+    ],
+    "verification": [
+      "scripts/verify-release.sh"
+    ],
+    "status": "external_required"
+  },
+  {
+    "id": "keywarden-063",
+    "feature": "TEST-01 Go test suite",
+    "phase": "Final phase · Delivery",
+    "source": "docs/status/project-status.json#/62",
+    "source_doc": "SHIP_REPORT.md#L1474",
+    "tasks": [
+      "K21"
+    ],
+    "implementation": [
+      ".github/workflows/ci.yml",
+      "deploy/compose/docker-compose.selfhost.yml"
+    ],
+    "verification": [
+      "scripts/verify-release.sh"
+    ],
+    "status": "local_evidence"
+  },
+  {
+    "id": "keywarden-064",
+    "feature": "OPS-01 Private deployment and restore readiness (inferred)",
+    "phase": "Final phase · Delivery",
+    "source": "docs/status/project-status.json#/63",
+    "source_doc": "docs/deploy.md#L78",
+    "tasks": [
+      "K19",
+      "K21",
+      "K23"
+    ],
+    "implementation": [
+      "deploy/compose/docker-compose.selfhost.yml",
+      "internal/store/store.go",
+      "deploy/Dockerfile",
+      "deploy/compose/docker-compose.yml",
+      "deploy/compose/init-selfhost.sql",
+      "deploy/compose/docker-compose.local.yml"
+    ],
+    "verification": [
+      "scripts/verify-selfhost.py"
+    ],
+    "status": "local_evidence"
+  },
+  {
+    "id": "keywarden-065",
+    "feature": "OPS-02 Hosted demo availability",
+    "phase": "Final phase · Delivery",
+    "source": "docs/status/project-status.json#/64",
+    "source_doc": "VISION.md#L42",
+    "tasks": [
+      "K25"
+    ],
+    "implementation": [
+      "docs/deploy.md",
+      "docs/testing.md"
+    ],
+    "verification": [
+      "scripts/verify-selfhost.py"
+    ],
+    "status": "external_required"
+  },
+  {
+    "id": "keywarden-066",
+    "feature": "OPS-03 Reproducible dependency checks (inferred)",
+    "phase": "Final phase · Delivery",
+    "source": "docs/status/project-status.json#/65",
+    "source_doc": "docs/testing.md#L58",
+    "tasks": [
+      "K14",
+      "K22"
+    ],
+    "implementation": [
+      ".github/workflows/ci.yml",
+      "dashboard/package.json",
+      "dashboard/package-lock.json",
+      "dashboard/eslint.config.mjs",
+      "dashboard/Dockerfile",
+      "dashboard/.dockerignore"
+    ],
+    "verification": [
+      "scripts/verify-release.sh"
+    ],
+    "status": "local_evidence"
+  }
+]
